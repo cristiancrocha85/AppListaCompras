@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gerado por icones/converter.py a partir do SVG. Não edite à mão. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="80" android:viewportHeight="80">
+  <group android:translateX="8" android:translateY="8">
+    <path android:pathData="M-8,32 A40,40 0 1 0 72,32 A40,40 0 1 0 -8,32 Z"
+        android:fillColor="#E3F1E7" />
+    <path android:pathData="M10,32 A22,22 0 1 0 54,32 A22,22 0 1 0 10,32 Z"
+        android:fillColor="#CFE6F5"
+        android:strokeColor="#1C2420"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round" />
+    <path android:pathData="M32 16 V48 M18 24 L46 40 M18 40 L46 24 M28 18 L32 22 L36 18 M28 46 L32 42 L36 46"
+        android:strokeColor="#3B6EA8"
+        android:strokeWidth="3"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round" />
+  </group>
+</vector>

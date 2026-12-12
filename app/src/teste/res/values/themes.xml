@@ -1,0 +1,6 @@
+<resources>
+    <!-- App de TESTE: barra laranja para não confundir com o oficial (verde) -->
+    <style name="Tema" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#E67E22</item>
+    </style>
+</resources>

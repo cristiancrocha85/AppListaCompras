@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gerado por icones/converter.py a partir do SVG. Não edite à mão. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="64" android:viewportHeight="64">
+    <path android:pathData="M23,9 H31 A2,2 0 0 1 33,11 V16 A2,2 0 0 1 31,18 H23 A2,2 0 0 1 21,16 V11 A2,2 0 0 1 23,9 Z"
+        android:fillColor="#7B4BA0"
+        android:strokeColor="#1C2420"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round" />
+    <path android:pathData="M18 26 C18 20 22 18 26 18 H38 C42 18 46 22 46 28 V54 a2 2 0 0 1-2 2 H20 a2 2 0 0 1-2-2 Z"
+        android:fillColor="#B9A4DB"
+        android:strokeColor="#1C2420"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round" />
+    <path android:pathData="M26,40 A6,6 0 1 0 38,40 A6,6 0 1 0 26,40 Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#1C2420"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round" />
+    <path android:pathData="M30,40 A2,2 0 1 0 34,40 A2,2 0 1 0 30,40 Z"
+        android:fillColor="#F2C94C"
+        android:strokeColor="#1C2420"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round" />
+</vector>

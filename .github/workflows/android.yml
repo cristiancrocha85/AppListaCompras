@@ -1,0 +1,80 @@
+# Gera o APK e publica no GitHub Releases, conforme a tag:
+#   Teste:   git tag android-teste-v1.0.1 && git push origin android-teste-v1.0.1  -> app laranja "Lista TESTE" (pré-lançamento)
+#   Oficial: git tag android-v1.0.1       && git push origin android-v1.0.1        -> app verde "Lista de Compras"
+# Os dois apps podem ficar instalados juntos no mesmo celular.
+name: App Android
+
+on:
+  push:
+    tags: ["android-v*", "android-teste-v*"]
+  workflow_dispatch:
+    inputs:
+      ambiente:
+        description: "Ambiente (execução manual)"
+        type: choice
+        options: [teste, oficial]
+        default: teste
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Ambiente e versão a partir da tag
+        id: v
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" == android-teste-v* ]]; then AMB=teste; V="${TAG#android-teste-v}"
+          elif [[ "$TAG" == android-v* ]]; then AMB=oficial; V="${TAG#android-v}"
+          else AMB="${{ inputs.ambiente }}"; V="0.0.${GITHUB_RUN_NUMBER}"; fi
+          if [[ "$AMB" == teste ]]; then SAB=Teste; APK=ListaComprasTeste.apk; PRE=true
+          else SAB=Oficial; APK=ListaCompras.apk; PRE=false; fi
+          { echo "versao=$V"; echo "ambiente=$AMB"; echo "sabor=$SAB"; echo "apk=$APK"; echo "pre=$PRE"; } >> "$GITHUB_OUTPUT"
+          echo "Ambiente: $AMB  Versão: $V  APK: $APK"
+
+      - name: Chave de assinatura (Secrets)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Falta o secret KEYSTORE_BASE64 (veja o LEIAME)."; exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - name: Compilar APK
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          gradle assemble${{ steps.v.outputs.sabor }}Release -PversionName=${{ steps.v.outputs.versao }} -PversionCode=${{ github.run_number }}
+          cp app/build/outputs/apk/${{ steps.v.outputs.ambiente }}/release/app-${{ steps.v.outputs.ambiente }}-release.apk "$RUNNER_TEMP/${{ steps.v.outputs.apk }}"
+
+      - name: Publicar release
+        if: startsWith(github.ref, 'refs/tags/android-')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: App Android ${{ steps.v.outputs.ambiente == 'teste' && 'TESTE ' || '' }}${{ steps.v.outputs.versao }}
+          prerelease: ${{ steps.v.outputs.pre }}
+          files: ${{ runner.temp }}/${{ steps.v.outputs.apk }}
+
+      - name: Guardar APK (execução manual)
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.v.outputs.apk }}
+          path: ${{ runner.temp }}/${{ steps.v.outputs.apk }}
