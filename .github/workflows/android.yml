@@ -45,18 +45,43 @@ jobs:
           { echo "versao=$V"; echo "ambiente=$AMB"; echo "sabor=$SAB"; echo "apk=$APK"; echo "pre=$PRE"; } >> "$GITHUB_OUTPUT"
           echo "Ambiente: $AMB  Versão: $V  APK: $APK"
 
+      - name: Arquivos do Firebase (google-services.json)
+        env:
+          GS_OFICIAL: ${{ secrets.GOOGLE_SERVICES_OFICIAL }}
+          GS_TESTE: ${{ secrets.GOOGLE_SERVICES_TESTE }}
+        run: |
+          # Vêm dos Secrets do GitHub (o conteúdo do arquivo baixado no console do Firebase).
+          # Sem eles, só a execução manual continua, com um arquivo de mentira: serve para
+          # conferir se o código compila, mas o app gerado NÃO conecta no Firebase.
+          for AMB in oficial teste; do
+            if [ "$AMB" = oficial ]; then CONTEUDO="$GS_OFICIAL"; PACOTE=br.listacompras.app
+            else CONTEUDO="$GS_TESTE"; PACOTE=br.listacompras.app.teste; fi
+            mkdir -p app/src/$AMB
+            if [ -n "$CONTEUDO" ]; then
+              printf '%s' "$CONTEUDO" > app/src/$AMB/google-services.json
+            elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+              echo "::error::Falta o secret GOOGLE_SERVICES_$(echo $AMB | tr a-z A-Z) (veja o LEIAME)."; exit 1
+            else
+              echo "::warning::Sem o google-services.json do $AMB: compilando só para conferir o código."
+              sed "s/PACOTE/$PACOTE/" .github/google-services-exemplo.json > app/src/$AMB/google-services.json
+            fi
+          done
+
       - name: Chave de assinatura (Secrets)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
             echo "::error::Falta o secret KEYSTORE_BASE64 (veja o LEIAME)."; exit 1
+          else
+            echo "::warning::Sem a chave de assinatura: o APK desta execução não serve para atualizar o app instalado."
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
 
       - name: Compilar APK
         env:
-          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}

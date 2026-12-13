@@ -43,7 +43,7 @@ object Updater {
         con.setRequestProperty("Accept", "application/vnd.github+json")
         con.setRequestProperty("User-Agent", "ListaCompras-Android")
         con.connectTimeout = 15000; con.readTimeout = 20000
-        if (con.responseCode != 200) throw ErroOneDrive("GitHub respondeu ${con.responseCode}")
+        if (con.responseCode != 200) throw ErroApp("GitHub respondeu ${con.responseCode}")
         val rels = JSONArray(con.inputStream.bufferedReader().readText())
         for (i in 0 until rels.length()) {
             val r = rels.getJSONObject(i)
@@ -76,7 +76,7 @@ object Updater {
             con.setRequestProperty("User-Agent", "ListaCompras-Android")
             val cod = con.responseCode
             if (cod in 300..399 && saltos++ < 5) { url = con.getHeaderField("Location"); continue }
-            if (cod != 200) throw ErroOneDrive("Download falhou ($cod)")
+            if (cod != 200) throw ErroApp("Download falhou ($cod)")
             break
         }
         val total = con.contentLengthLong

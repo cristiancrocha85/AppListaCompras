@@ -1,0 +1,675 @@
+package br.listacompras.app
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.view.WindowManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
+import kotlinx.coroutines.launch
+
+private val VERMELHO = Color(0xFFC62828)
+
+// =====================================================================================
+// Boas-vindas: entra sem cadastro (só o nome) ou com a conta Google
+
+@Composable
+fun TelaBoasVindas(snack: SnackbarHostState, temConvite: Boolean, entrou: () -> Unit) {
+    val ctx = LocalContext.current
+    val escopo = rememberCoroutineScope()
+    var nome by remember { mutableStateOf("") }
+    var ocupado by remember { mutableStateOf(false) }
+
+    fun tentar(acao: suspend () -> Unit) {
+        ocupado = true
+        escopo.launch {
+            try { acao(); entrou() }
+            catch (e: Exception) { snack.showSnackbar(e.message ?: "Não deu para entrar. Confira a internet.") }
+            finally { ocupado = false }
+        }
+    }
+
+    Scaffold(snackbarHost = { SnackbarHost(snack) }) { pad ->
+        Column(Modifier.padding(pad).padding(24.dp).fillMaxSize().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.Center) {
+            IconeProduto("", "cat_mercearia", "Mercearia", null, 72.dp)
+            Spacer(Modifier.height(12.dp))
+            Text(if (Config.EH_TESTE) "Lista TESTE" else "Lista de Compras", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(if (temConvite) "Você recebeu um convite para uma lista. Diga seu nome para entrar."
+                 else "Listas de compras compartilhadas com quem você quiser.", color = Color.DarkGray)
+            Spacer(Modifier.height(24.dp))
+            OutlinedTextField(nome, { nome = it }, label = { Text("Seu nome") }, singleLine = true,
+                supportingText = { Text("É assim que você aparece para quem compartilha listas com você.") },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                modifier = Modifier.fillMaxWidth())
+            Button(onClick = { tentar { Nuvem.entrarSemConta(ctx, nome.trim()) } },
+                enabled = nome.isNotBlank() && !ocupado, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text("Começar")
+            }
+            Text("Não precisa de cadastro nem de e-mail.", fontSize = 12.sp, color = Color.Gray,
+                modifier = Modifier.padding(top = 4.dp))
+            Spacer(Modifier.height(28.dp))
+            HorizontalDivider()
+            TextButton(enabled = !ocupado, onClick = {
+                tentar {
+                    ContaGoogle.entrar(ctx.activity())
+                    if (Nuvem.nome(ctx).isBlank())
+                        ctx.getSharedPreferences("lista", Context.MODE_PRIVATE).edit()
+                            .putString("nome", nome.trim().ifBlank { Nuvem.usuario?.displayName?.substringBefore(" ") ?: "" }).apply()
+                }
+            }) { Text("Já liguei uma conta Google antes: entrar com ela") }
+            if (ocupado) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
+            TextButton(onClick = { abrir(ctx, Config.PRIVACIDADE) }) { Text("Política de privacidade", fontSize = 12.sp) }
+        }
+    }
+}
+
+// =====================================================================================
+// Minhas listas
+
+@Composable
+fun TelaListas(listas: List<Lista>, snack: SnackbarHostState, ir: (Tela) -> Unit) {
+    val ctx = LocalContext.current
+    var novaLista by remember { mutableStateOf(false) }
+    var colarLink by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val abertas = listas.filter { it.aberta }.sortedByDescending { it.criadaEm }
+    val fechadas = listas.filter { !it.aberta }.sortedByDescending { it.encerradaEm ?: it.criadaEm }
+
+    Scaffold(
+        topBar = {
+            Barra("Minhas listas") {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Mais") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Entrar numa lista com um link") }, onClick = { menu = false; colarLink = true })
+                    DropdownMenuItem(text = { Text("Configurações") }, onClick = { menu = false; ir(Tela.Configuracoes) })
+                }
+            }
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(onClick = { novaLista = true },
+                icon = { Icon(Icons.Default.Add, null) }, text = { Text("Nova lista") })
+        },
+        snackbarHost = { SnackbarHost(snack) }
+    ) { pad ->
+        if (listas.isEmpty()) {
+            Column(Modifier.padding(pad).fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Nenhuma lista ainda.", fontSize = 18.sp)
+                Text("Crie uma em \"Nova lista\". Se alguém mandou um link, toque nele ou use o menu ⋮.",
+                    color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 90.dp)) {
+            if (abertas.isNotEmpty()) item { Secao("Abertas") }
+            items(abertas, key = { it.id }) { l -> CartaoLista(l) { ir(Tela.Lista(l.id)) } }
+            if (fechadas.isNotEmpty()) item { Secao("Compras fechadas") }
+            items(fechadas, key = { it.id }) { l -> CartaoLista(l) { ir(Tela.Lista(l.id)) } }
+        }
+    }
+    if (novaLista) DialogoTexto("Nova lista", "Nome da lista", "Mercado ${hojeTxt()}", { novaLista = false }) { nome ->
+        novaLista = false
+        ir(Tela.Lista(Nuvem.criarLista(ctx, nome)))
+    }
+    if (colarLink) DialogoTexto("Entrar numa lista", "Cole aqui o link que recebeu", "", { colarLink = false }) { txt ->
+        colarLink = false
+        val c = Config.lerConvite(txt)
+        if (c == null) Toast(ctx, "Esse texto não tem um link de lista.")
+        else MainActivity.convitePendente.value = c
+    }
+}
+
+@Composable
+private fun Secao(titulo: String) {
+    Text(titulo, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp, start = 4.dp))
+}
+
+@Composable
+private fun CartaoLista(l: Lista, abrir: () -> Unit) {
+    val pessoas = l.membros.size
+    val compartilhada = if (pessoas > 1) " • $pessoas pessoas" else ""
+    val info = when {
+        l.aberta -> "Aberta desde ${dataTxt(l.criadaEm)}$compartilhada"
+        l.parcial -> "Compra parcial em ${dataTxt(l.encerradaEm)}$compartilhada"
+        else -> "Comprada em ${dataTxt(l.encerradaEm)}$compartilhada"
+    }
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = abrir),
+        colors = CardDefaults.cardColors(containerColor =
+            if (l.aberta) MaterialTheme.colorScheme.primaryContainer else Color(0xFFF1F1F1))) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(l.nome, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(info, fontSize = 13.sp, color = Color.DarkGray)
+            }
+            if (!l.aberta) Icon(Icons.Default.Check, null, tint = if (l.parcial) Color(0xFFB26A00) else Color(0xFF2E7D32))
+        }
+    }
+}
+
+// =====================================================================================
+// Uma lista (modo mercado)
+
+@Composable
+fun TelaLista(id: String, porId: Map<String, Produto>, produtos: List<Produto>, precos: Map<String, Double>,
+              snack: SnackbarHostState, ir: (Tela) -> Unit) {
+    val ctx = LocalContext.current
+    val escopo = rememberCoroutineScope()
+    var lista by remember(id) { mutableStateOf<Lista?>(null) }
+    var carregou by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) { Nuvem.lista(id).collect { lista = it; carregou = true } }
+    val itens by remember(id) { Nuvem.itens(id) }.collectAsState(initial = emptyList())
+
+    val l = lista
+    if (l == null) {
+        Scaffold(topBar = { Barra("Lista", { ir(Tela.Listas) }) }) { pad ->
+            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (carregou) Text("Você não participa mais desta lista.", color = Color.Gray)
+                else CircularProgressIndicator()
+            }
+        }
+        return
+    }
+    val souDono = l.dono == Nuvem.uid
+
+    // Tela sempre acesa enquanto a lista está aberta (para usar no mercado)
+    DisposableEffect(l.aberta) {
+        val janela = ctx.activity().window
+        if (l.aberta) janela.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { janela.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
+    var adicionar by remember { mutableStateOf(false) }
+    var editando by remember { mutableStateOf<Item?>(null) }
+    var confirmarFim by remember { mutableStateOf(false) }
+    var confirmarExcluir by remember { mutableStateOf(false) }
+    var confirmarSair by remember { mutableStateOf(false) }
+    var renomear by remember { mutableStateOf(false) }
+    var copiar by remember { mutableStateOf<List<Item>?>(null) }
+    var menu by remember { mutableStateOf(false) }
+
+    val ordemCat = { c: String -> CATEGORIAS.indexOf(c).let { if (it < 0) CATEGORIAS.size else it } }
+    val pendentes = itens.filter { !it.comprado }.sortedWith(compareBy<Item>({ ordemCat(it.categoria) }, { chaveOrdem(it.nome) }))
+    val comprados = itens.filter { it.comprado }.sortedBy { chaveOrdem(it.nome) }
+    val totalComprado = comprados.sumOf { it.subtotal }
+    val totalGeral = itens.sumOf { it.subtotal }
+    val somaQtd = itens.sumOf { it.quantidade }
+
+    Scaffold(
+        topBar = {
+            Barra(l.nome, { ir(Tela.Listas) }) {
+                IconButton(onClick = { ir(Tela.Compartilhar(id)) }) { Icon(Icons.Default.Share, "Compartilhar") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Mais") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Renomear") }, onClick = { menu = false; renomear = true })
+                    if (!l.aberta && souDono) DropdownMenuItem(text = { Text("Reabrir a lista") },
+                        onClick = { menu = false; Nuvem.reabrir(l) })
+                    if (souDono) DropdownMenuItem(text = { Text("Excluir lista", color = VERMELHO) },
+                        onClick = { menu = false; confirmarExcluir = true })
+                    else DropdownMenuItem(text = { Text("Sair da lista", color = VERMELHO) },
+                        onClick = { menu = false; confirmarSair = true })
+                }
+            }
+        },
+        floatingActionButton = {
+            if (l.aberta) FloatingActionButton(onClick = { adicionar = true }) { Icon(Icons.Default.Add, "Adicionar item") }
+        },
+        bottomBar = {
+            Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${itens.size} ${if (itens.size == 1) "item" else "itens"} • soma das qtds: ${qtd(somaQtd)}", fontSize = 13.sp)
+                        Text(if (l.aberta) "No carrinho ${moeda(totalComprado)}" else "Total ${moeda(totalGeral)}",
+                            fontWeight = FontWeight.Bold)
+                    }
+                    if (l.aberta) {
+                        Button(onClick = { confirmarFim = true }, enabled = itens.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Encerrar compra") }
+                    } else {
+                        Text((if (l.parcial) "Compra parcial" else "Compra concluída") +
+                            " em ${dataTxt(l.encerradaEm)} por ${l.nomeDe(l.encerradaPor)}",
+                            fontSize = 13.sp, color = Color.DarkGray, modifier = Modifier.padding(top = 4.dp))
+                        Row(Modifier.padding(top = 6.dp)) {
+                            Button(onClick = { copiar = itens }) { Text("Comprar de novo") }
+                            if (l.parcial) {
+                                Spacer(Modifier.width(8.dp))
+                                OutlinedButton(onClick = { copiar = pendentes }) { Text("Nova com o que faltou") }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snack) }
+    ) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 90.dp)) {
+            if (itens.isEmpty()) item {
+                Text("Lista vazia. Toque em + para adicionar produtos.", color = Color.Gray, modifier = Modifier.padding(24.dp))
+            }
+            if (l.aberta) {
+                var catAtual = ""
+                pendentes.forEach { it2 ->
+                    if (it2.categoria != catAtual) {
+                        catAtual = it2.categoria
+                        val c = catAtual
+                        item(key = "cat_$c") { Cabecalho(c) }
+                    }
+                    item(key = it2.id) { LinhaItem(it2, porId, true, { c -> Nuvem.marcar(ctx, l, it2, c, itens) }) { editando = it2 } }
+                }
+                if (comprados.isNotEmpty()) item(key = "carrinho") { Cabecalho("No carrinho (${comprados.size})") }
+                items(comprados, key = { it.id }) { it2 -> LinhaItem(it2, porId, true, { c -> Nuvem.marcar(ctx, l, it2, c, itens) }) { editando = it2 } }
+            } else {
+                if (comprados.isNotEmpty()) item(key = "comprado") { Cabecalho("Comprado • ${moeda(totalComprado)}") }
+                items(comprados, key = { it.id }) { it2 -> LinhaItem(it2, porId, false) }
+                if (pendentes.isNotEmpty()) item(key = "naocomprado") { Cabecalho("Não comprado (${pendentes.size})") }
+                items(pendentes, key = { it.id }) { it2 -> LinhaItem(it2, porId, false) }
+            }
+        }
+    }
+
+    if (adicionar) DialogoAdicionar(produtos, precos, { adicionar = false },
+        noCatalogo = { p, q, v -> Nuvem.adicionarItem(id, p, q, v) },
+        avulso = { nome, q, v -> Nuvem.adicionarAvulso(id, nome, q, v) })
+    editando?.let { item ->
+        DialogoItem(item, porId, { editando = null },
+            salvar = { q, v -> editando = null; Nuvem.alterarItem(id, item, q, v) },
+            remover = { editando = null; Nuvem.removerItem(id, item) })
+    }
+    if (confirmarFim) {
+        val faltam = pendentes.size
+        Confirmar("Encerrar compra",
+            if (faltam == 0) "Todos os itens foram comprados. Fechar a lista?"
+            else "$faltam ${if (faltam == 1) "item não foi comprado e fica" else "itens não foram comprados e ficam"} " +
+                "com valor R$ 0,00. A lista fecha como compra parcial.\n\nDepois dá para criar uma lista nova só com o que faltou.",
+            { confirmarFim = false }) { confirmarFim = false; Nuvem.encerrar(l, itens) }
+    }
+    copiar?.let { base ->
+        DialogoTexto("Nova lista", "Nome da nova lista", "Mercado ${hojeTxt()}", { copiar = null }) { nome ->
+            copiar = null
+            ir(Tela.Lista(Nuvem.copiarLista(ctx, l, base, nome)))
+        }
+    }
+    if (renomear) DialogoTexto("Renomear", "Nome da lista", l.nome, { renomear = false }) { renomear = false; Nuvem.renomear(l, it) }
+    if (confirmarExcluir) Confirmar("Excluir lista", "Excluir \"${l.nome}\" para todos que participam?", { confirmarExcluir = false }) {
+        confirmarExcluir = false
+        escopo.launch {
+            try { Nuvem.excluirLista(l); ir(Tela.Listas) }
+            catch (e: Exception) { snack.showSnackbar(e.message ?: "Não deu para excluir agora. Confira a internet.") }
+        }
+    }
+    if (confirmarSair) Confirmar("Sair da lista", "Você deixa de ver \"${l.nome}\". Para voltar, precisa de um link novo.",
+        { confirmarSair = false }) { confirmarSair = false; Nuvem.sairDaLista(l); ir(Tela.Listas) }
+}
+
+@Composable
+private fun Cabecalho(txt: String) {
+    Text(txt, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+            .padding(horizontal = 16.dp, vertical = 8.dp))
+}
+
+@Composable
+private fun LinhaItem(it2: Item, porId: Map<String, Produto>, aberta: Boolean,
+                      marcar: (Boolean) -> Unit = {}, editar: () -> Unit = {}) {
+    val p = porId[it2.produtoId]
+    Row(Modifier.fillMaxWidth().clickable(enabled = aberta, onClick = editar)
+        .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (aberta) Checkbox(checked = it2.comprado, onCheckedChange = marcar)
+        else Spacer(Modifier.width(12.dp))
+        IconeProduto(it2.nome, it2.icone, it2.categoria, p?.iconePng, 40.dp, Modifier.padding(end = 10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(it2.nome, fontSize = 17.sp,
+                textDecoration = if (aberta && it2.comprado) TextDecoration.LineThrough else null,
+                color = if (aberta && it2.comprado) Color.Gray else Color.Unspecified)
+            val extra = listOfNotNull("${qtd(it2.quantidade)} ${it2.unidade}",
+                it2.compradoPor.ifBlank { null }?.takeIf { it2.comprado }?.let { "por $it" },
+                if (it2.avulso) "fora do catálogo" else null).joinToString(" • ")
+            Text(extra, fontSize = 12.sp, color = Color.Gray)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            if (it2.valorUnit > 0 || !aberta) {
+                Text(moeda(it2.subtotal), fontWeight = FontWeight.SemiBold)
+                if (it2.quantidade != 1.0 && it2.valorUnit > 0)
+                    Text("${moeda(it2.valorUnit)} cada", fontSize = 11.sp, color = Color.Gray)
+            }
+        }
+    }
+    HorizontalDivider()
+}
+
+@Composable
+fun DialogoAdicionar(produtos: List<Produto>, precos: Map<String, Double>, fechar: () -> Unit,
+                     noCatalogo: (Produto, Double, Double) -> Unit, avulso: (String, Double, Double) -> Unit) {
+    val ctx = LocalContext.current
+    var busca by remember { mutableStateOf("") }
+    var escolhido by remember { mutableStateOf<Produto?>(null) }
+    var nomeAvulso by remember { mutableStateOf<String?>(null) }
+    var q by remember { mutableStateOf("1") }
+    var v by remember { mutableStateOf("") }
+    val chave = slug(busca)
+    val achados = remember(chave, produtos) {
+        if (chave.isEmpty()) produtos.take(12) else produtos.filter { slug(it.nome).contains(chave) }.take(12)
+    }
+    fun limpar() { escolhido = null; nomeAvulso = null; busca = ""; q = "1"; v = "" }
+
+    AlertDialog(onDismissRequest = fechar,
+        title = { Text("Adicionar item") },
+        text = {
+            Column {
+                val p = escolhido
+                val av = nomeAvulso
+                if (p == null && av == null) {
+                    OutlinedTextField(busca, { busca = it }, label = { Text("Buscar produto") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                    Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                        achados.forEach { pr ->
+                            Row(Modifier.fillMaxWidth().clickable {
+                                escolhido = pr; v = valorTxt(precos[pr.id] ?: 0.0)
+                            }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconeProduto(pr.nome, pr.icone, pr.categoria, pr.iconePng, 32.dp, Modifier.padding(end = 10.dp))
+                                Text(pr.nome, fontSize = 16.sp)
+                            }
+                        }
+                        if (busca.isNotBlank() && achados.none { slug(it.nome) == chave }) {
+                            Text("+ Adicionar \"${busca.trim()}\" (fora do catálogo)", Modifier.fillMaxWidth().clickable {
+                                nomeAvulso = busca.trim().replaceFirstChar { it.uppercase() }
+                                v = valorTxt(precos[slug(busca)] ?: 0.0)
+                            }.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconeProduto(p?.nome ?: av!!, p?.icone ?: "", p?.categoria ?: "Outros", p?.iconePng, 48.dp,
+                            Modifier.padding(end = 10.dp))
+                        Text(p?.nome ?: av!!, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    }
+                    if (av != null) Text("Não está no catálogo: vai só nesta lista, e o nome é enviado como sugestão.",
+                        fontSize = 12.sp, color = Color.Gray)
+                    OutlinedTextField(q, { q = it }, label = { Text("Quantidade (${p?.unidade ?: "un"})") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    OutlinedTextField(v, { v = it }, label = { Text("Valor unitário (R$)") }, singleLine = true,
+                        supportingText = { Text(if (v.isNotBlank()) "Último preço que você pagou" else "Pode deixar em branco") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                }
+            }
+        },
+        confirmButton = {
+            if (escolhido != null || nomeAvulso != null) TextButton(onClick = {
+                val quant = (num(q) ?: 1.0).takeIf { it > 0 } ?: 1.0
+                val valor = num(v) ?: 0.0
+                escolhido?.let { noCatalogo(it, quant, valor) } ?: nomeAvulso?.let { avulso(it, quant, valor) }
+                Toast(ctx, "Adicionado")
+                limpar()   // continua aberto para o próximo
+            }) { Text("Adicionar") }
+        },
+        dismissButton = {
+            TextButton(onClick = { if (escolhido != null || nomeAvulso != null) limpar() else fechar() }) {
+                Text(if (escolhido != null || nomeAvulso != null) "Voltar" else "Fechar")
+            }
+        })
+}
+
+@Composable
+fun DialogoItem(item: Item, porId: Map<String, Produto>, fechar: () -> Unit,
+                salvar: (Double, Double) -> Unit, remover: () -> Unit) {
+    var q by remember { mutableStateOf(qtd(item.quantidade)) }
+    var v by remember { mutableStateOf(valorTxt(item.valorUnit)) }
+    AlertDialog(onDismissRequest = fechar,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconeProduto(item.nome, item.icone, item.categoria, porId[item.produtoId]?.iconePng, 36.dp,
+                    Modifier.padding(end = 10.dp))
+                Text(item.nome)
+            }
+        },
+        text = {
+            Column {
+                OutlinedTextField(q, { q = it }, label = { Text("Quantidade (${item.unidade})") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                OutlinedTextField(v, { v = it }, label = { Text("Valor unitário (R$)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                TextButton(onClick = remover) { Text("Tirar da lista", color = VERMELHO) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { salvar(num(q)?.takeIf { it > 0 } ?: item.quantidade, num(v) ?: item.valorUnit) }) { Text("Salvar") }
+        },
+        dismissButton = { TextButton(onClick = fechar) { Text("Cancelar") } })
+}
+
+// =====================================================================================
+// Compartilhar por link
+
+@Composable
+fun TelaCompartilhar(id: String, snack: SnackbarHostState, voltar: () -> Unit) {
+    val ctx = LocalContext.current
+    val l by remember(id) { Nuvem.lista(id) }.collectAsState(initial = null)
+    var tirar by remember { mutableStateOf<String?>(null) }
+    var trocar by remember { mutableStateOf(false) }
+    val lista = l
+    Scaffold(topBar = { Barra("Compartilhar", voltar) }, snackbarHost = { SnackbarHost(snack) }) { pad ->
+        if (lista == null) {
+            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            return@Scaffold
+        }
+        val souDono = lista.dono == Nuvem.uid
+        val link = Config.linkConvite(lista.id, lista.codigo)
+        val mensagem = "Vamos usar a lista \"${lista.nome}\" juntos no app Lista de Compras. Toque no link para entrar:\n$link\n\n" +
+            "Se ainda não tiver o app, a página mostra como baixar."
+        Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState())) {
+            Text(lista.nome, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Text("Mande o link para uma pessoa ou para um grupo do WhatsApp. Quem tocar no link entra na lista " +
+                "e vê as mesmas coisas que você, na hora. Não precisa de e-mail nem de cadastro.",
+                color = Color.DarkGray, modifier = Modifier.padding(vertical = 8.dp))
+            Button(onClick = { compartilhar(ctx, mensagem, "com.whatsapp") }, modifier = Modifier.fillMaxWidth()) {
+                Text("Mandar pelo WhatsApp")
+            }
+            OutlinedButton(onClick = { compartilhar(ctx, mensagem, null) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Mandar por outro app")
+            }
+            TextButton(onClick = {
+                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText("link", link))
+                Toast(ctx, "Link copiado")
+            }) { Text("Copiar o link") }
+            Text("Atenção: quem receber o link encaminhado também consegue entrar.", fontSize = 12.sp, color = Color.Gray)
+
+            Spacer(Modifier.height(20.dp))
+            Text("Quem participa (${lista.membros.size})", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            lista.membros.forEach { m ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Person, null, Modifier.padding(end = 10.dp))
+                    Text(lista.nomeDe(m) + (if (m == Nuvem.uid) " (você)" else "") + (if (m == lista.dono) " • criou a lista" else ""),
+                        Modifier.weight(1f))
+                    if (souDono && m != Nuvem.uid) TextButton(onClick = { tirar = m }) { Text("Tirar", color = VERMELHO) }
+                }
+                HorizontalDivider()
+            }
+            if (souDono) {
+                Spacer(Modifier.height(16.dp))
+                OutlinedButton(onClick = { trocar = true }) { Text("Gerar link novo") }
+                Text("O link antigo para de funcionar. Quem já entrou continua na lista.", fontSize = 12.sp, color = Color.Gray)
+            }
+        }
+        tirar?.let { m ->
+            Confirmar("Tirar da lista", "${lista.nomeDe(m)} deixa de ver esta lista. Se o link continuar o mesmo, " +
+                "a pessoa consegue entrar de novo: depois, gere um link novo.", { tirar = null }) {
+                tirar = null; Nuvem.removerMembro(lista, m)
+            }
+        }
+        if (trocar) Confirmar("Gerar link novo", "O link que você já mandou vai parar de funcionar.", { trocar = false }) {
+            trocar = false; Nuvem.trocarCodigo(lista)
+        }
+    }
+}
+
+private fun compartilhar(ctx: Context, texto: String, pacote: String?) {
+    val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto)
+    if (pacote != null) {
+        try { ctx.startActivity(Intent(i).setPackage(pacote)); return } catch (_: ActivityNotFoundException) { }
+    }
+    ctx.startActivity(Intent.createChooser(i, "Mandar o link"))
+}
+
+// =====================================================================================
+// Configurações
+
+@Composable
+fun TelaConfig(listas: List<Lista>, snack: SnackbarHostState, procurarAtualizacao: () -> Unit,
+               saiu: () -> Unit, voltar: () -> Unit) {
+    val ctx = LocalContext.current
+    val escopo = rememberCoroutineScope()
+    var nome by remember { mutableStateOf(Nuvem.nome(ctx)) }
+    var temGoogle by remember { mutableStateOf(Nuvem.temContaGoogle) }
+    var jaUsada by remember { mutableStateOf<ContaGoogle.JaUsada?>(null) }
+    var excluir by remember { mutableStateOf(0) }
+    var ocupado by remember { mutableStateOf(false) }
+
+    Scaffold(topBar = { Barra("Configurações", voltar) }, snackbarHost = { SnackbarHost(snack) }) { pad ->
+        Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState())) {
+            Text("Seu nome", fontWeight = FontWeight.Bold)
+            OutlinedTextField(nome, { nome = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                supportingText = { Text("Como você aparece nas listas compartilhadas") })
+            TextButton(enabled = nome.isNotBlank() && nome.trim() != Nuvem.nome(ctx), onClick = {
+                Nuvem.salvarNome(ctx, nome.trim(), listas); Toast(ctx, "Nome salvo")
+            }) { Text("Salvar nome") }
+
+            Spacer(Modifier.height(16.dp))
+            Text("Conta", fontWeight = FontWeight.Bold)
+            if (temGoogle) {
+                Text("Conta Google ligada: ${Nuvem.emailGoogle}")
+                Text("Num celular novo, é só entrar com essa conta para ver as suas listas.", fontSize = 13.sp, color = Color.Gray)
+            } else {
+                Text("Sem conta: as suas listas ficam ligadas a este celular.", fontSize = 14.sp)
+                Text("Se trocar de celular ou desinstalar o app, você perde o acesso. Para não perder, ligue uma conta Google.",
+                    fontSize = 13.sp, color = Color.Gray)
+                Button(enabled = !ocupado, modifier = Modifier.padding(top = 6.dp), onClick = {
+                    ocupado = true
+                    escopo.launch {
+                        try { ContaGoogle.ligar(ctx.activity()); temGoogle = true; snack.showSnackbar("Conta Google ligada.") }
+                        catch (e: ContaGoogle.JaUsada) { jaUsada = e }
+                        catch (e: Exception) { snack.showSnackbar(e.message ?: "Não deu para ligar a conta.") }
+                        finally { ocupado = false }
+                    }
+                }) { Text("Ligar conta Google") }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text("App", fontWeight = FontWeight.Bold)
+            Text("Versão ${BuildConfig.VERSION_NAME} • ${Config.textoAmbiente()}")
+            OutlinedButton(onClick = procurarAtualizacao) { Text("Procurar atualização") }
+            TextButton(onClick = { abrir(ctx, Config.PRIVACIDADE) }) { Text("Política de privacidade") }
+
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider()
+            TextButton(enabled = !ocupado, onClick = { excluir = 1 }) { Text("Excluir minha conta e meus dados", color = VERMELHO) }
+            Text("Apaga as listas que você criou, tira você das listas dos outros e apaga seus dados. Não dá para desfazer.",
+                fontSize = 12.sp, color = Color.Gray)
+            if (ocupado) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
+        }
+    }
+
+    jaUsada?.let { e ->
+        Confirmar("Conta já usada", "Essa conta Google já tem listas no app (de outro celular ou de antes).\n\n" +
+            "Entrar com ela? As listas que você criou neste celular sem conta ficam para trás.", { jaUsada = null }) {
+            jaUsada = null
+            escopo.launch {
+                try { ContaGoogle.entrarCom(e.credencial); temGoogle = true; snack.showSnackbar("Entrou com a conta Google.") }
+                catch (x: Exception) { snack.showSnackbar(x.message ?: "Não deu para entrar.") }
+            }
+        }
+    }
+    if (excluir == 1) Confirmar("Excluir conta", "Tem certeza? Suas listas e seus dados vão ser apagados.", { excluir = 0 }) { excluir = 2 }
+    if (excluir == 2) Confirmar("Última confirmação", "Excluir tudo agora? Não dá para desfazer.", { excluir = 0 }) {
+        excluir = 0
+        ocupado = true
+        escopo.launch {
+            try { Nuvem.excluirConta(ctx); saiu() }
+            catch (e: FirebaseAuthRecentLoginRequiredException) {
+                snack.showSnackbar("Por segurança, saia e entre de novo com a conta Google, e repita a exclusão.")
+            }
+            catch (e: Exception) { snack.showSnackbar(e.message ?: "Não deu para excluir. Confira a internet.") }
+            finally { ocupado = false }
+        }
+    }
+}
+
+// =====================================================================================
+// Diálogos e utilidades
+
+@Composable
+fun DialogoTexto(titulo: String, rotulo: String, inicial: String, fechar: () -> Unit, ok: (String) -> Unit) {
+    var txt by remember { mutableStateOf(inicial) }
+    AlertDialog(onDismissRequest = fechar, title = { Text(titulo) },
+        text = { OutlinedTextField(txt, { txt = it }, label = { Text(rotulo) }, singleLine = true) },
+        confirmButton = { TextButton(enabled = txt.isNotBlank(), onClick = { ok(txt.trim()) }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = fechar) { Text("Cancelar") } })
+}
+
+@Composable
+fun Confirmar(titulo: String, msg: String, nao: () -> Unit, sim: () -> Unit) {
+    AlertDialog(onDismissRequest = nao, title = { Text(titulo) }, text = { Text(msg) },
+        confirmButton = { TextButton(onClick = sim) { Text("Sim") } },
+        dismissButton = { TextButton(onClick = nao) { Text("Não") } })
+}
+
+fun Toast(ctx: Context, txt: String) = android.widget.Toast.makeText(ctx, txt, android.widget.Toast.LENGTH_SHORT).show()
+
+fun abrir(ctx: Context, url: String) {
+    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: ActivityNotFoundException) { }
+}
+
+@Composable
+fun DialogoAtualizacao(a: Atualizacao, fechar: () -> Unit) {
+    val ctx = LocalContext.current
+    val escopo = rememberCoroutineScope()
+    var progresso by remember { mutableStateOf<Float?>(null) }
+    var erro by remember { mutableStateOf<String?>(null) }
+    AlertDialog(onDismissRequest = { if (progresso == null) fechar() },
+        title = { Text("Atualização ${a.versao}") },
+        text = {
+            Column {
+                Text(a.notas.take(500).ifEmpty { "Nova versão disponível." })
+                progresso?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) }
+                erro?.let { Text(it, color = VERMELHO) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = progresso == null, onClick = {
+                progresso = 0f
+                escopo.launch {
+                    try {
+                        val arq = Updater.baixar(ctx, a) { p -> progresso = p }
+                        if (!Updater.instalar(ctx, arq)) erro = "Libere \"instalar apps desconhecidos\" e toque em Atualizar de novo."
+                        progresso = null
+                    } catch (e: Exception) { erro = e.message; progresso = null }
+                }
+            }) { Text("Atualizar") }
+        },
+        dismissButton = { TextButton(onClick = fechar) { Text("Depois") } })
+}

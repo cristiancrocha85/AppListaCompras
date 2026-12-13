@@ -2,7 +2,12 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.gms.google-services")
 }
+
+// Firebase: cada ambiente usa o seu projeto, com o seu arquivo:
+//   app/src/oficial/google-services.json   (projeto oficial)
+//   app/src/teste/google-services.json     (projeto de teste)
 
 // O GitHub Actions passa a versão pela tag: -PversionName=X.Y.Z -PversionCode=N
 //   android-vX.Y.Z        -> gradle assembleOficialRelease
@@ -23,24 +28,25 @@ android {
     }
 
     // Dois apps separados, que podem ficar instalados juntos no mesmo celular.
-    // Cada um tem o próprio banco, o próprio login, a própria pasta no OneDrive
-    // e as próprias atualizações.
+    // Cada um usa o próprio projeto no Firebase e tem as próprias atualizações.
     flavorDimensions += "ambiente"
     productFlavors {
         create("oficial") {
             dimension = "ambiente"
             resValue("string", "app_name", "Lista de Compras")
             buildConfigField("String", "AMBIENTE", "\"oficial\"")
-            buildConfigField("String", "PASTA_PADRAO", "\"ListaCompras\"")
             buildConfigField("String", "TAG_PREFIXO", "\"android-v\"")
+            buildConfigField("String", "ESQUEMA", "\"listacompras\"")
+            manifestPlaceholders["esquema"] = "listacompras"
         }
         create("teste") {
             dimension = "ambiente"
             applicationIdSuffix = ".teste"
             resValue("string", "app_name", "Lista TESTE")
             buildConfigField("String", "AMBIENTE", "\"teste\"")
-            buildConfigField("String", "PASTA_PADRAO", "\"ListaCompras-Teste\"")
             buildConfigField("String", "TAG_PREFIXO", "\"android-teste-v\"")
+            buildConfigField("String", "ESQUEMA", "\"listacompras-teste\"")
+            manifestPlaceholders["esquema"] = "listacompras-teste"
         }
     }
 
@@ -85,6 +91,15 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+
+    // Firebase: login (sem cadastro ou com a conta Google) e banco Firestore
+    implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    // Entrar com a conta Google (Credential Manager)
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 }

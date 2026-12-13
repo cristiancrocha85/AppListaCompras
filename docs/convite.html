@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convite • Lista de Compras</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f3f6f3; color: #1c2a1e; }
+  .caixa { max-width: 420px; margin: 40px auto; background: #fff; border-radius: 16px; padding: 28px 24px;
+           box-shadow: 0 2px 12px rgba(0,0,0,.08); text-align: center; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  p { color: #4a5a4c; line-height: 1.45; }
+  a.botao { display: block; margin: 14px 0; padding: 14px; border-radius: 12px; text-decoration: none;
+            font-weight: 600; font-size: 17px; }
+  .principal { background: #2E7D32; color: #fff; }
+  .secundario { background: #e8f2e8; color: #2E7D32; }
+  .teste .principal { background: #E67E22; }
+  .teste .secundario { background: #fdebdc; color: #b35a10; }
+  small { color: #7a877c; }
+</style>
+</head>
+<body>
+<div class="caixa" id="caixa">
+  <h1>Você foi convidado para uma lista de compras</h1>
+  <p>Abra no app <b id="nomeApp">Lista de Compras</b> para ver e marcar os itens.</p>
+  <a class="botao principal" id="abrir" href="#">Abrir no app</a>
+  <a class="botao secundario" id="baixar" href="#">Ainda não tenho o app: baixar</a>
+  <p><small>Depois de instalar, volte aqui e toque em <b>Abrir no app</b>.<br>
+  O Android pode pedir para liberar a instalação de apps desta fonte.</small></p>
+</div>
+<script>
+  var q = new URLSearchParams(location.search);
+  var l = q.get('l') || '', c = q.get('c') || '', teste = q.get('t') === '1';
+  var pacote = teste ? 'br.listacompras.app.teste' : 'br.listacompras.app';
+  var esquema = teste ? 'listacompras-teste' : 'listacompras';
+  var repo = 'https://github.com/cristiancrocha85/AppListaCompras/releases';
+  var baixar = teste ? repo : repo + '/latest';
+  if (teste) {
+    document.getElementById('caixa').className += ' teste';
+    document.getElementById('nomeApp').textContent = 'Lista TESTE';
+  }
+  var alvo = 'intent://convite?l=' + encodeURIComponent(l) + '&c=' + encodeURIComponent(c) +
+             '#Intent;scheme=' + esquema + ';package=' + pacote +
+             ';S.browser_fallback_url=' + encodeURIComponent(baixar) + ';end';
+  document.getElementById('abrir').href = alvo;
+  document.getElementById('baixar').href = baixar;
+  if (l && c) setTimeout(function () { location.href = alvo; }, 300);
+</script>
+</body>
+</html>
