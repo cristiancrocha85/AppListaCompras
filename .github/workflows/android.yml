@@ -40,9 +40,9 @@ jobs:
           if [[ "$TAG" == android-teste-v* ]]; then AMB=teste; V="${TAG#android-teste-v}"
           elif [[ "$TAG" == android-v* ]]; then AMB=oficial; V="${TAG#android-v}"
           else AMB="${{ inputs.ambiente }}"; V="0.0.${GITHUB_RUN_NUMBER}"; fi
-          if [[ "$AMB" == teste ]]; then SAB=Teste; APK=ListaComprasTeste.apk; PRE=true
-          else SAB=Oficial; APK=ListaCompras.apk; PRE=false; fi
-          { echo "versao=$V"; echo "ambiente=$AMB"; echo "sabor=$SAB"; echo "apk=$APK"; echo "pre=$PRE"; } >> "$GITHUB_OUTPUT"
+          if [[ "$AMB" == teste ]]; then SAB=Beta; DIR=beta; APK=ListaComprasTeste.apk; PRE=true
+          else SAB=Oficial; DIR=oficial; APK=ListaCompras.apk; PRE=false; fi
+          { echo "versao=$V"; echo "ambiente=$AMB"; echo "sabor=$SAB"; echo "dir=$DIR"; echo "apk=$APK"; echo "pre=$PRE"; } >> "$GITHUB_OUTPUT"
           echo "Ambiente: $AMB  Versão: $V  APK: $APK"
 
       - name: Arquivos do Firebase (google-services.json)
@@ -53,14 +53,14 @@ jobs:
           # Vêm dos Secrets do GitHub (o conteúdo do arquivo baixado no console do Firebase).
           # Sem eles, só a execução manual continua, com um arquivo de mentira: serve para
           # conferir se o código compila, mas o app gerado NÃO conecta no Firebase.
-          for AMB in oficial teste; do
-            if [ "$AMB" = oficial ]; then CONTEUDO="$GS_OFICIAL"; PACOTE=br.listacompras.app
-            else CONTEUDO="$GS_TESTE"; PACOTE=br.listacompras.app.teste; fi
+          for AMB in oficial beta; do
+            if [ "$AMB" = oficial ]; then CONTEUDO="$GS_OFICIAL"; PACOTE=br.listacompras.app; NOME=OFICIAL
+            else CONTEUDO="$GS_TESTE"; PACOTE=br.listacompras.app.teste; NOME=TESTE; fi
             mkdir -p app/src/$AMB
             if [ -n "$CONTEUDO" ]; then
               printf '%s' "$CONTEUDO" > app/src/$AMB/google-services.json
             elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
-              echo "::error::Falta o secret GOOGLE_SERVICES_$(echo $AMB | tr a-z A-Z) (veja o LEIAME)."; exit 1
+              echo "::error::Falta o secret GOOGLE_SERVICES_$NOME (veja o LEIAME)."; exit 1
             else
               echo "::warning::Sem o google-services.json do $AMB: compilando só para conferir o código."
               sed "s/PACOTE/$PACOTE/" .github/google-services-exemplo.json > app/src/$AMB/google-services.json
@@ -87,7 +87,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assemble${{ steps.v.outputs.sabor }}Release -PversionName=${{ steps.v.outputs.versao }} -PversionCode=${{ github.run_number }}
-          cp app/build/outputs/apk/${{ steps.v.outputs.ambiente }}/release/app-${{ steps.v.outputs.ambiente }}-release.apk "$RUNNER_TEMP/${{ steps.v.outputs.apk }}"
+          cp app/build/outputs/apk/${{ steps.v.outputs.dir }}/release/app-${{ steps.v.outputs.dir }}-release.apk "$RUNNER_TEMP/${{ steps.v.outputs.apk }}"
 
       - name: Publicar release
         if: startsWith(github.ref, 'refs/tags/android-')

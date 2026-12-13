@@ -7,11 +7,11 @@ plugins {
 
 // Firebase: cada ambiente usa o seu projeto, com o seu arquivo:
 //   app/src/oficial/google-services.json   (projeto oficial)
-//   app/src/teste/google-services.json     (projeto de teste)
+//   app/src/beta/google-services.json      (projeto de teste)
 
 // O GitHub Actions passa a versão pela tag: -PversionName=X.Y.Z -PversionCode=N
 //   android-vX.Y.Z        -> gradle assembleOficialRelease
-//   android-teste-vX.Y.Z  -> gradle assembleTesteRelease
+//   android-teste-vX.Y.Z  -> gradle assembleBetaRelease (o app de TESTE)
 val vName = (project.findProperty("versionName") as String?) ?: "1.0.0"
 val vCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
 
@@ -39,7 +39,8 @@ android {
             buildConfigField("String", "ESQUEMA", "\"listacompras\"")
             manifestPlaceholders["esquema"] = "listacompras"
         }
-        create("teste") {
+        // O app de TESTE. O Android não aceita variante com nome começando com "test", por isso "beta".
+        create("beta") {
             dimension = "ambiente"
             applicationIdSuffix = ".teste"
             resValue("string", "app_name", "Lista TESTE")
