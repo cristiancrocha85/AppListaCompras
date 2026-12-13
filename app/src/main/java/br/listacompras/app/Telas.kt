@@ -317,13 +317,15 @@ fun TelaLista(id: String, porId: Map<String, Produto>, produtos: List<Produto>, 
         }
     }
 
-    if (adicionar) DialogoAdicionar(produtos, itens.map { it.produtoId }.toSet(), { adicionar = false },
+    if (adicionar) DialogoAdicionar(produtos, itens, { adicionar = false },
         noCatalogo = { p, q, un -> Nuvem.adicionarItem(id, p, q, 0.0, un) },
-        avulso = { nome, q, un -> Nuvem.adicionarAvulso(id, nome, q, 0.0, un) })
+        avulso = { nome, q, un -> Nuvem.adicionarAvulso(id, nome, q, 0.0, un) },
+        somar = { item, q -> Nuvem.somarQuantidade(id, item, q) },
+        trocar = { item, q, un -> Nuvem.alterarItem(id, item, q, item.valorUnit, un) })
     comprando?.let { item ->
-        DialogoComprar(item, porId, precos, { comprando = null }) { q, v, un ->
+        DialogoComprar(item, porId, precos, { comprando = null }) { q, v, un, resto ->
             comprando = null
-            Nuvem.marcar(ctx, l, item, true, itens, q, v, un)
+            Nuvem.marcar(ctx, l, item, true, itens, q, v, un, resto)
         }
     }
     editando?.let { item ->
@@ -455,8 +457,12 @@ fun LinhaPessoa(c: Contato, marcado: Boolean?, marcar: (Boolean) -> Unit = {}, e
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DialogoAdicionar(produtos: List<Produto>, naLista: Set<String>, fechar: () -> Unit,
-                     noCatalogo: (Produto, Double, String) -> Unit, avulso: (String, Double, String) -> Unit) {
+fun DialogoAdicionar(produtos: List<Produto>, itens: List<Item>, fechar: () -> Unit,
+                     noCatalogo: (Produto, Double, String) -> Unit, avulso: (String, Double, String) -> Unit,
+                     somar: (Item, Double) -> Unit, trocar: (Item, Double, String) -> Unit) {
+    val naLista = remember(itens) { itens.map { it.produtoId }.filter { it.isNotBlank() }.toSet() }
+    // produto que já está na lista: pergunta antes (não deixa repetir)
+    var repetido by remember { mutableStateOf<Item?>(null) }
     val ctx = LocalContext.current
     var busca by remember { mutableStateOf("") }
     var secao by remember { mutableStateOf("Todos") }
@@ -529,10 +535,20 @@ fun DialogoAdicionar(produtos: List<Produto>, naLista: Set<String>, fechar: () -
         },
         confirmButton = {
             if (escolhido != null || nomeAvulso != null) TextButton(onClick = {
-                val quant = (q / 100.0).takeIf { it > 0 } ?: 1.0
-                escolhido?.let { noCatalogo(it, quant, un) } ?: nomeAvulso?.let { avulso(it, quant, un) }
-                Toast(ctx, "Adicionado")
-                limpar()   // continua aberto para o próximo
+                val nome = escolhido?.nome ?: nomeAvulso ?: ""
+                val pid = escolhido?.id ?: ""
+                val mesmos = itens.filter { (pid.isNotBlank() && it.produtoId == pid) || slug(it.nome) == slug(nome) }
+                val pendente = mesmos.firstOrNull { !it.comprado }
+                when {
+                    pendente != null -> repetido = pendente
+                    mesmos.isNotEmpty() -> repetido = mesmos.first()       // já comprado: pergunta se compra mais
+                    else -> {
+                        val quant = (q / 100.0).takeIf { it > 0 } ?: 1.0
+                        escolhido?.let { noCatalogo(it, quant, un) } ?: nomeAvulso?.let { avulso(it, quant, un) }
+                        Toast(ctx, "Adicionado")
+                        limpar()   // continua aberto para o próximo
+                    }
+                }
             }) { Text("Adicionar") }
         },
         dismissButton = {
@@ -540,12 +556,45 @@ fun DialogoAdicionar(produtos: List<Produto>, naLista: Set<String>, fechar: () -
                 Text(if (escolhido != null || nomeAvulso != null) "Voltar" else "Fechar")
             }
         })
+
+    repetido?.let { r ->
+        val quant = (q / 100.0).takeIf { it > 0 } ?: 1.0
+        val mesmaUn = r.unidade == un
+        val novo = qtdUn(quant, un)
+        AlertDialog(onDismissRequest = { repetido = null },
+            title = { Text(if (r.comprado) "Já comprado" else "Produto repetido") },
+            text = {
+                Text(when {
+                    r.comprado -> "${r.nome} já foi comprado nesta lista (${qtdUn(r.quantidade, r.unidade)}). " +
+                        "Adicionar mais $novo para comprar?"
+                    mesmaUn -> "${r.nome} já está na lista (${qtdUn(r.quantidade, r.unidade)}).\n\n" +
+                        "Somar mais $novo? Fica ${qtdUn(r.quantidade + quant, un)}."
+                    else -> "${r.nome} já está na lista (${qtdUn(r.quantidade, r.unidade)}).\n\n" +
+                        "Como a unidade é outra, dá para trocar por $novo."
+                })
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when {
+                        r.comprado -> escolhido?.let { noCatalogo(it, quant, un) } ?: nomeAvulso?.let { avulso(it, quant, un) }
+                        mesmaUn -> somar(r, quant)
+                        else -> trocar(r, quant, un)
+                    }
+                    Toast(ctx, if (r.comprado) "Adicionado" else "Lista atualizada")
+                    repetido = null
+                    limpar()
+                }) { Text(when { r.comprado -> "Adicionar"; mesmaUn -> "Somar à quantidade"; else -> "Trocar para $novo" }) }
+            },
+            dismissButton = { TextButton(onClick = { repetido = null }) { Text("Cancelar") } })
+    }
 }
 
 /** Ao marcar como comprado: confirma unidade, quantidade e valor pago (já vem o último preço). */
 @Composable
 fun DialogoComprar(item: Item, porId: Map<String, Produto>, precos: Map<String, Double>, fechar: () -> Unit,
-                   confirmar: (Double, Double, String) -> Unit) {
+                   confirmar: (Double, Double, String, Double) -> Unit) {
+    // comprou menos do que foi pedido (na mesma unidade): pergunta se o resto fica em aberto
+    var faltou by remember { mutableStateOf(0L) }
     val padrao = porId[item.produtoId]?.unidade ?: item.unidade
     var un by remember { mutableStateOf(item.unidade) }
     var q by remember { mutableStateOf(centesimos(item.quantidade)) }
@@ -574,11 +623,33 @@ fun DialogoComprar(item: Item, porId: Map<String, Produto>, precos: Map<String, 
             }
         },
         confirmButton = {
-            TextButton(onClick = { confirmar((q / 100.0).takeIf { it > 0 } ?: item.quantidade, v / 100.0, un) }) {
+            TextButton(onClick = {
+                val pedido = centesimos(item.quantidade)
+                if (un == item.unidade && q in 1 until pedido) faltou = pedido - q
+                else confirmar((q / 100.0).takeIf { it > 0 } ?: item.quantidade, v / 100.0, un, 0.0)
+            }) {
                 Text("Comprado")
             }
         },
         dismissButton = { TextButton(onClick = fechar) { Text("Cancelar") } })
+
+    if (faltou > 0) {
+        val resto = faltou / 100.0
+        AlertDialog(onDismissRequest = { faltou = 0 },
+            title = { Text("Faltou ${qtdUn(resto, un)}") },
+            text = {
+                Text("Pedido: ${qtdUn(item.quantidade, un)}. Comprado: ${qtdUn(q / 100.0, un)}.\n\n" +
+                    "Deixar ${qtdUn(resto, un)} em aberto na lista, para comprar depois?")
+            },
+            confirmButton = {
+                Button(onClick = { faltou = 0; confirmar(q / 100.0, v / 100.0, un, resto) }) {
+                    Text("Deixar ${qtdUn(resto, un)} em aberto")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { faltou = 0; confirmar(q / 100.0, v / 100.0, un, 0.0) }) { Text("Comprei só isso") }
+            })
+    }
 }
 
 @Composable

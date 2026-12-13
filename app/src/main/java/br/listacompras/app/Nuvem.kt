@@ -298,6 +298,12 @@ object Nuvem {
         if (item.comprado && valor > 0) salvarPreco(item.chavePrecoEm(unidade), valor)
     }
 
+    /** Produto repetido: soma na quantidade do item que já está na lista. */
+    fun somarQuantidade(listaId: String, item: Item, mais: Double) {
+        db.collection("listas").document(listaId).collection("itens").document(item.id)
+            .update("quantidade", FieldValue.increment(mais))
+    }
+
     fun removerItem(listaId: String, item: Item) {
         db.collection("listas").document(listaId).collection("itens").document(item.id).delete()
     }
@@ -308,12 +314,19 @@ object Nuvem {
      * O valor pago vira o "último preço" do próprio usuário.
      */
     fun marcar(ctx: Context, lista: Lista, item: Item, comprado: Boolean, todos: List<Item>,
-               quantidade: Double = item.quantidade, valor: Double = item.valorUnit, unidade: String = item.unidade) {
+               quantidade: Double = item.quantidade, valor: Double = item.valorUnit, unidade: String = item.unidade,
+               resto: Double = 0.0) {
         val ref = db.collection("listas").document(lista.id)
         val dados = mutableMapOf<String, Any>("comprado" to comprado, "compradoPor" to if (comprado) nome(ctx) else "")
         if (comprado) { dados["quantidade"] = quantidade; dados["valorUnit"] = valor; dados["unidade"] = unidade }
         ref.collection("itens").document(item.id).update(dados)
         if (comprado && valor > 0) salvarPreco(item.chavePrecoEm(unidade), valor)
+        // comprou menos do que foi pedido e quer deixar o resto em aberto: vira um item novo, pendente
+        if (comprado && resto > 0) {
+            ref.collection("itens").document().set(dadosItem(item.produtoId, item.nome, item.categoria, unidade,
+                item.icone, resto, 0.0, item.avulso))
+            return
+        }
         val tudoComprado = todos.isNotEmpty() && todos.all { if (it.id == item.id) comprado else it.comprado }
         if (comprado && tudoComprado && lista.aberta) {
             ref.update(mapOf("situacao" to Lista.SITUACAO_CONCLUIDA, "encerradaEm" to Timestamp.now(),

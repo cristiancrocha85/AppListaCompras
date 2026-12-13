@@ -1,5 +1,4 @@
-1.0.4
+1.0.5
 Novidades:
-• Avisos do aplicativo aparecem numa faixa no topo da tela (dá para fechar no X).
-• A busca de produtos entende apelidos (ex.: "refri" acha Refrigerante).
-• Alguns produtos já mostram primeiro as unidades certas (ex.: Cerveja: unidade ou fardo).
+• Produto repetido: se o produto já está na lista, o app avisa e oferece somar à quantidade (não cria outra linha).
+• Comprou menos do que foi pedido? O app avisa quanto faltou e pergunta se deixa o resto em aberto na lista para comprar depois.
