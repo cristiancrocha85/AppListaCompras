@@ -1,4 +1,6 @@
-# Gera o APK e publica no GitHub Releases, conforme a tag:
+# Gera o APK e publica no GitHub Releases.
+# Jeito fácil: editar lancamento/teste.md (ou oficial.md) na main: 1ª linha = versão, resto = novidades.
+# Ou pela tag:
 #   Teste:   git tag android-teste-v1.0.1 && git push origin android-teste-v1.0.1  -> app laranja "Lista TESTE" (pré-lançamento)
 #   Oficial: git tag android-v1.0.1       && git push origin android-v1.0.1        -> app verde "Lista de Compras"
 # Os dois apps podem ficar instalados juntos no mesmo celular.
@@ -7,6 +9,10 @@ name: App Android
 on:
   push:
     tags: ["android-v*", "android-teste-v*"]
+    # Lançamento automático: mudar lancamento/teste.md ou lancamento/oficial.md na main
+    # (1ª linha = versão, o resto = novidades) gera o APK e publica a release sozinho.
+    branches: [main]
+    paths: ["lancamento/**"]
   workflow_dispatch:
     inputs:
       ambiente:
@@ -23,6 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -36,10 +44,24 @@ jobs:
       - name: Ambiente e versão a partir da tag
         id: v
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          if [[ "$TAG" == android-teste-v* ]]; then AMB=teste; V="${TAG#android-teste-v}"
-          elif [[ "$TAG" == android-v* ]]; then AMB=oficial; V="${TAG#android-v}"
+          TAG="${GITHUB_REF_NAME}"; PUBLICAR=false; NOTAS=""
+          if [[ "$GITHUB_REF" == refs/tags/android-teste-v* ]]; then AMB=teste; V="${TAG#android-teste-v}"; PUBLICAR=true
+          elif [[ "$GITHUB_REF" == refs/tags/android-v* ]]; then AMB=oficial; V="${TAG#android-v}"; PUBLICAR=true
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # lançamento pelo arquivo: qual dos dois mudou neste push?
+            MUDOU=$(git diff --name-only "${{ github.event.before }}" "$GITHUB_SHA" -- lancamento/ 2>/dev/null || echo teste)
+            if echo "$MUDOU" | grep -q oficial; then AMB=oficial; else AMB=teste; fi
+            ARQ="lancamento/$AMB.md"
+            V=$(head -n1 "$ARQ" | tr -d ' \r' | sed 's/^v//')
+            [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::A 1ª linha de $ARQ precisa ser a versão (ex.: 1.0.3)"; exit 1; }
+            if [ "$AMB" = teste ]; then TAG="android-teste-v$V"; else TAG="android-v$V"; fi
+            if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              echo "::error::A versão $V ($TAG) já existe. Aumente o número na 1ª linha de $ARQ."; exit 1
+            fi
+            tail -n +2 "$ARQ" > "$RUNNER_TEMP/notas.md"; NOTAS="$RUNNER_TEMP/notas.md"; PUBLICAR=true
           else AMB="${{ inputs.ambiente }}"; V="0.0.${GITHUB_RUN_NUMBER}"; fi
+          { echo "tag=$TAG"; echo "publicar=$PUBLICAR"; echo "notas=$NOTAS"; } >> "$GITHUB_OUTPUT"
+          echo "PUBLICAR=$PUBLICAR" >> "$GITHUB_ENV"
           if [[ "$AMB" == teste ]]; then SAB=Beta; DIR=beta; APK=ListaComprasTeste.apk; PRE=true
           else SAB=Oficial; DIR=oficial; APK=ListaCompras.apk; PRE=false; fi
           { echo "versao=$V"; echo "ambiente=$AMB"; echo "sabor=$SAB"; echo "dir=$DIR"; echo "apk=$APK"; echo "pre=$PRE"; } >> "$GITHUB_OUTPUT"
@@ -59,7 +81,7 @@ jobs:
             mkdir -p app/src/$AMB
             if [ -n "$CONTEUDO" ]; then
               printf '%s' "$CONTEUDO" > app/src/$AMB/google-services.json
-            elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            elif [ "$PUBLICAR" = true ]; then
               echo "::error::Falta o secret GOOGLE_SERVICES_$NOME (veja o LEIAME)."; exit 1
             else
               echo "::warning::Sem o google-services.json do $AMB: compilando só para conferir o código."
@@ -74,7 +96,7 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+          elif [ "$PUBLICAR" = true ]; then
             echo "::error::Falta o secret KEYSTORE_BASE64 (veja o LEIAME)."; exit 1
           else
             echo "::warning::Sem a chave de assinatura: o APK desta execução não serve para atualizar o app instalado."
@@ -90,15 +112,19 @@ jobs:
           cp app/build/outputs/apk/${{ steps.v.outputs.dir }}/release/app-${{ steps.v.outputs.dir }}-release.apk "$RUNNER_TEMP/${{ steps.v.outputs.apk }}"
 
       - name: Publicar release
-        if: startsWith(github.ref, 'refs/tags/android-')
+        if: steps.v.outputs.publicar == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.v.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           name: App Android ${{ steps.v.outputs.ambiente == 'teste' && 'TESTE ' || '' }}${{ steps.v.outputs.versao }}
           prerelease: ${{ steps.v.outputs.pre }}
+          make_latest: ${{ steps.v.outputs.pre == 'true' && 'false' || 'true' }}
+          body_path: ${{ steps.v.outputs.notas }}
           files: ${{ runner.temp }}/${{ steps.v.outputs.apk }}
 
       - name: Guardar APK (execução manual)
-        if: "!startsWith(github.ref, 'refs/tags/')"
+        if: steps.v.outputs.publicar != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.v.outputs.apk }}
