@@ -32,6 +32,13 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Convite recebido por link (lista, código), esperando o usuário entrar no app. */
         val convitePendente = MutableStateFlow<Pair<String, String>?>(null)
+        /** Muda toda vez que a pessoa volta para o app (para procurar atualização). */
+        val voltouAoApp = MutableStateFlow(0L)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        voltouAoApp.value = System.currentTimeMillis()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,8 +139,12 @@ fun App() {
     var atualizacao by remember { mutableStateOf<Atualizacao?>(null) }
     val convite by MainActivity.convitePendente.collectAsState()
 
-    LaunchedEffect(Unit) {
-        try { atualizacao = Updater.verificar() } catch (_: Exception) { }
+    // Procura atualização ao abrir e sempre que a pessoa volta para o app (no máximo a cada 3 horas).
+    // Se achar, já baixa em segundo plano (no Wi-Fi) e só então mostra a janela, pronta para instalar.
+    val voltou by MainActivity.voltouAoApp.collectAsState()
+    LaunchedEffect(voltou) {
+        if (voltou == 0L || atualizacao != null) return@LaunchedEffect
+        try { Updater.procurarEBaixar(ctx)?.let { atualizacao = it } } catch (_: Exception) { }
     }
 
     if (uid.isBlank()) {
@@ -175,7 +186,7 @@ fun App() {
             procurarAtualizacao = {
                 escopo.launch {
                     try {
-                        atualizacao = Updater.verificar()
+                        atualizacao = Updater.verificar(forcar = true)
                         if (atualizacao == null) snack.showSnackbar("Você já está na versão mais nova.")
                     } catch (e: Exception) { snack.showSnackbar("Não deu para verificar: ${e.message}") }
                 }

@@ -701,26 +701,35 @@ fun DialogoAtualizacao(a: Atualizacao, fechar: () -> Unit) {
     val escopo = rememberCoroutineScope()
     var progresso by remember { mutableStateOf<Float?>(null) }
     var erro by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = { if (progresso == null) fechar() },
-        title = { Text("Atualização ${a.versao}") },
+    val jaBaixada = a.arquivo?.exists() == true
+    AlertDialog(onDismissRequest = { if (progresso == null) { Updater.adiada = a.versao; fechar() } },
+        title = { Text("Versão nova: ${a.versao}") },
         text = {
             Column {
-                Text(a.notas.take(500).ifEmpty { "Nova versão disponível." })
+                Text(a.notas.take(500).ifEmpty { "Tem uma versão nova do app." })
+                if (jaBaixada) Text("Já está baixada. É só tocar em Instalar.", fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 8.dp))
                 progresso?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) }
                 erro?.let { Text(it, color = VERMELHO) }
             }
         },
         confirmButton = {
             TextButton(enabled = progresso == null, onClick = {
-                progresso = 0f
-                escopo.launch {
-                    try {
-                        val arq = Updater.baixar(ctx, a) { p -> progresso = p }
-                        if (!Updater.instalar(ctx, arq)) erro = "Libere \"instalar apps desconhecidos\" e toque em Atualizar de novo."
-                        progresso = null
-                    } catch (e: Exception) { erro = e.message; progresso = null }
+                erro = null
+                val pronto = a.arquivo
+                if (pronto != null && pronto.exists()) {
+                    if (!Updater.instalar(ctx, pronto)) erro = "Libere \"instalar apps desconhecidos\" e toque em Instalar de novo."
+                } else {
+                    progresso = 0f
+                    escopo.launch {
+                        try {
+                            val arq = Updater.baixar(ctx, a) { p -> progresso = p }
+                            if (!Updater.instalar(ctx, arq)) erro = "Libere \"instalar apps desconhecidos\" e toque em Atualizar de novo."
+                            progresso = null
+                        } catch (e: Exception) { erro = e.message; progresso = null }
+                    }
                 }
-            }) { Text("Atualizar") }
+            }) { Text(if (jaBaixada) "Instalar" else "Atualizar") }
         },
-        dismissButton = { TextButton(onClick = fechar) { Text("Depois") } })
+        dismissButton = { TextButton(onClick = { Updater.adiada = a.versao; fechar() }) { Text("Depois") } })
 }
