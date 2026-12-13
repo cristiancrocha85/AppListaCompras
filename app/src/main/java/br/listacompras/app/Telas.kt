@@ -93,10 +93,13 @@ fun TelaBoasVindas(snack: SnackbarHostState, temConvite: Boolean, entrou: () -> 
 // Minhas listas
 
 @Composable
-fun TelaListas(listas: List<Lista>, contatos: List<Contato>, snack: SnackbarHostState, ir: (Tela) -> Unit) {
+fun TelaListas(listas: List<Lista>, contatos: List<Contato>, aviso: Aviso?, snack: SnackbarHostState, ir: (Tela) -> Unit) {
     val ctx = LocalContext.current
     var novaLista by remember { mutableStateOf(false) }
     var colarLink by remember { mutableStateOf(false) }
+    var avisoFechado by remember {
+        mutableStateOf(ctx.getSharedPreferences("lista", Context.MODE_PRIVATE).getString("avisoFechado", "") ?: "")
+    }
     var menu by remember { mutableStateOf(false) }
     val abertas = listas.filter { it.aberta }.sortedByDescending { it.criadaEm }
     val parciais = listas.filter { it.parcial }.sortedByDescending { it.encerradaEm ?: it.criadaEm }
@@ -127,6 +130,18 @@ fun TelaListas(listas: List<Lista>, contatos: List<Contato>, snack: SnackbarHost
             }
         }
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 90.dp)) {
+            if (aviso != null && aviso.ativo && aviso.texto.isNotBlank() && avisoFechado != aviso.texto) item(key = "aviso") {
+                Card(Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1))) {
+                    Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("📢  " + aviso.texto, Modifier.weight(1f), fontSize = 15.sp)
+                        IconButton(onClick = {
+                            avisoFechado = aviso.texto
+                            ctx.getSharedPreferences("lista", Context.MODE_PRIVATE).edit().putString("avisoFechado", aviso.texto).apply()
+                        }) { Icon(Icons.Default.Close, "Fechar aviso", tint = Color.Gray) }
+                    }
+                }
+            }
             if (abertas.isNotEmpty()) item { Secao("Abertas") }
             items(abertas, key = { it.id }) { l -> CartaoLista(l) { ir(Tela.Lista(l.id)) } }
             if (parciais.isNotEmpty()) item { Secao("Parciais (faltou comprar algo)") }
@@ -457,7 +472,8 @@ fun DialogoAdicionar(produtos: List<Produto>, naLista: Set<String>, fechar: () -
     }
     val achados = remember(chave, secao, produtos) {
         // buscando, procura em todas as seções
-        produtos.filter { (chave.isNotEmpty() || secao == "Todos" || it.categoria == secao) && (chave.isEmpty() || slug(it.nome).contains(chave)) }
+        produtos.filter { (chave.isNotEmpty() || secao == "Todos" || it.categoria == secao) &&
+            (chave.isEmpty() || slug(it.nome).contains(chave) || it.apelidos.any { a -> slug(a).contains(chave) }) }
     }
     fun limpar() { escolhido = null; nomeAvulso = null; busca = ""; q = 100L; un = "un" }
 
@@ -505,7 +521,7 @@ fun DialogoAdicionar(produtos: List<Produto>, naLista: Set<String>, fechar: () -
                     }
                     if (av != null) Text("Não está no catálogo: vai só nesta lista, e o nome é enviado como sugestão.",
                         fontSize = 12.sp, color = Color.Gray)
-                    EscolherUnidade(padrao, un) { un = it }
+                    EscolherUnidade(padrao, un, p?.unidades.orEmpty()) { un = it }
                     CampoQuantidade(q, un, { q = it })
                     Text("O valor você coloca na hora de marcar como comprado.", fontSize = 12.sp, color = Color.Gray)
                 }
@@ -547,7 +563,7 @@ fun DialogoComprar(item: Item, porId: Map<String, Produto>, precos: Map<String, 
         text = {
             Column {
                 Text("Comprou como?", fontSize = 13.sp, color = Color.DarkGray)
-                EscolherUnidade(padrao, un) { novo ->
+                EscolherUnidade(padrao, un, porId[item.produtoId]?.unidades.orEmpty()) { novo ->
                     un = novo
                     if (!mexeuNoValor) v = centesimos(precoSugerido(precos, item, novo))
                 }
@@ -583,7 +599,7 @@ fun DialogoItem(item: Item, porId: Map<String, Produto>, precos: Map<String, Dou
         },
         text = {
             Column {
-                EscolherUnidade(padrao, un) { un = it }
+                EscolherUnidade(padrao, un, porId[item.produtoId]?.unidades.orEmpty()) { un = it }
                 CampoQuantidade(q, un, { q = it })
                 CampoValor(v, { v = it }, rotulo = rotuloValor(un),
                     ajuda = when {

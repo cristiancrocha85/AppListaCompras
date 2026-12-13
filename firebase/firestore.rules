@@ -8,6 +8,8 @@ rules_version = '2';
 //  sugestoes/{id}                o usuário só cria (nome do produto); ninguém lê pelo app
 //  usuarios/{uid}/precos/{chave} último preço pago: só o próprio usuário
 //  usuarios/{uid}/contatos/{uid} pessoas que já participaram de uma lista comigo: só o próprio usuário
+//  config/aviso                  aviso do administrador: todos leem, ninguém grava pelo app
+//  contagens/{produto}           só soma 1 quando alguém adiciona o produto (sem dizer quem)
 //  listas/{id}                   só os membros veem; entra quem tem o código do link
 //  listas/{id}/itens/{id}        só os membros da lista
 service cloud.firestore {
@@ -29,6 +31,21 @@ service cloud.firestore {
         && request.resource.data.nome.size() > 0
         && request.resource.data.nome.size() <= 60;
       allow read, update, delete: if false;
+    }
+
+    // Aviso que o administrador publica (pelo software do PC); o app só lê
+    match /config/{id} {
+      allow read: if logado();
+      allow write: if false;
+    }
+
+    // Quantas vezes cada produto foi adicionado (sem dizer por quem): só soma 1, ninguém lê pelo app
+    match /contagens/{id} {
+      allow create: if logado() && request.resource.data.keys().hasOnly(['vezes'])
+        && request.resource.data.vezes == 1;
+      allow update: if logado() && request.resource.data.keys().hasOnly(['vezes'])
+        && request.resource.data.vezes == resource.data.vezes + 1;
+      allow read, delete: if false;
     }
 
     match /usuarios/{uid}/{documento=**} {

@@ -86,11 +86,11 @@ fun rotuloValor(un: String) = when (un.lowercase()) {
 /** Escolha da unidade de compra: un, pct, kg, L, fardo… (a do catálogo vem primeiro). */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun EscolherUnidade(padrao: String, atual: String, aoMudar: (String) -> Unit) {
+fun EscolherUnidade(padrao: String, atual: String, doProduto: List<String> = emptyList(), aoMudar: (String) -> Unit) {
     androidx.compose.foundation.layout.Row(
         Modifier.padding(vertical = 4.dp).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        (unidadesPara(padrao) + atual).distinct().forEach { u ->
+        (unidadesPara(padrao, doProduto) + atual).distinct().forEach { u ->
             FilterChip(selected = u == atual, onClick = { aoMudar(u) }, label = { Text(if (u == "fardo") "Fardo" else u) })
         }
     }

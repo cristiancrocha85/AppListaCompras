@@ -27,6 +27,8 @@ fun DocumentSnapshot.paraContato() = Contato(id, txt("nome").ifBlank { "Alguém"
 data class Produto(
     val id: String, val nome: String, val categoria: String, val unidade: String,
     val icone: String, val iconePng: String,
+    val apelidos: List<String> = emptyList(),   // outros nomes para a busca ("refri")
+    val unidades: List<String> = emptyList(),   // unidades que o app oferece (vazio = as de sempre)
 )
 
 data class Lista(
@@ -61,8 +63,13 @@ data class Item(
 private fun DocumentSnapshot.txt(c: String) = getString(c) ?: ""
 private fun DocumentSnapshot.num(c: String) = (get(c) as? Number)?.toDouble() ?: 0.0
 
+@Suppress("UNCHECKED_CAST")
 fun DocumentSnapshot.paraProduto() = Produto(id, txt("nome"), txt("categoria").ifBlank { "Outros" },
-    txt("unidade").ifBlank { "un" }, txt("icone"), txt("iconePng"))
+    txt("unidade").ifBlank { "un" }, txt("icone"), txt("iconePng"),
+    (get("apelidos") as? List<String>).orEmpty(), (get("unidades") as? List<String>).orEmpty())
+
+/** Aviso que o administrador publica para aparecer no topo do app. */
+data class Aviso(val texto: String, val ativo: Boolean)
 
 @Suppress("UNCHECKED_CAST")
 fun DocumentSnapshot.paraLista() = Lista(id, txt("nome"), txt("dono"),
@@ -77,7 +84,8 @@ fun DocumentSnapshot.paraItem() = Item(id, txt("produtoId"), txt("nome"), txt("c
 /** Unidades que a pessoa pode escolher ao adicionar/comprar (a do catálogo vem primeiro). */
 val UNIDADES_COMPRA = listOf("un", "pct", "kg", "L", "fardo", "cx", "dz", "g", "ml")
 
-fun unidadesPara(padrao: String) = (listOf(padrao) + UNIDADES_COMPRA.take(5)).distinct()
+fun unidadesPara(padrao: String, doProduto: List<String> = emptyList()) =
+    (listOf(padrao) + doProduto.ifEmpty { UNIDADES_COMPRA.take(5) }).distinct()
 
 /** "2 fardos", "1 fardo", "3 pct", "1,50 kg" */
 fun qtdUn(q: Double, un: String): String {

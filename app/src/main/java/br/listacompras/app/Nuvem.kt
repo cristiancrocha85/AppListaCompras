@@ -100,6 +100,21 @@ object Nuvem {
             s.documents.associate { it.id to ((it.get("valor") as? Number)?.toDouble() ?: 0.0) }
         }
 
+    // ---------------------------------------------------------------- aviso e uso
+    fun aviso(): Flow<Aviso?> = db.collection("config").document("aviso").fluxo {
+        Aviso(it.getString("texto").orEmpty(), it.getBoolean("ativo") == true)
+    }
+
+    /** Uma vez por dia guarda só a versão do app e o dia (para o painel do administrador contar). */
+    fun registrarUso(ctx: Context) {
+        if (uid.isBlank()) return
+        val hoje = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ROOT).format(java.util.Date())
+        if (prefs(ctx).getString("usoEm", "") == hoje) return
+        prefs(ctx).edit().putString("usoEm", hoje).apply()
+        db.collection("usuarios").document(uid).set(mapOf("appVersao" to BuildConfig.VERSION_NAME,
+            "vistoEm" to FieldValue.serverTimestamp()), SetOptions.merge())
+    }
+
     // ---------------------------------------------------------------- contatos
     private fun contatosRef() = db.collection("usuarios").document(uid).collection("contatos")
 
@@ -266,6 +281,8 @@ object Nuvem {
     fun adicionarItem(listaId: String, p: Produto, quantidade: Double, valor: Double, unidade: String = p.unidade) {
         db.collection("listas").document(listaId).collection("itens").document()
             .set(dadosItem(p.id, p.nome, p.categoria, unidade, p.icone, quantidade, valor, false))
+        // só conta quantas vezes o produto foi adicionado (sem dizer por quem), para o painel do administrador
+        db.collection("contagens").document(p.id).set(mapOf("vezes" to FieldValue.increment(1)), SetOptions.merge())
     }
 
     /** Produto fora do catálogo: entra só nesta lista e vira sugestão para o administrador. */
