@@ -61,7 +61,8 @@ service cloud.firestore {
           && resource.data.codigo.size() >= 16;
       }
 
-      allow read: if membro();
+      // resource == null: lista que ainda não chegou ao servidor (logo depois de criar). Não mostra nada.
+      allow read: if resource == null || membro();
       allow create: if logado()
         && request.resource.data.dono == request.auth.uid
         && request.resource.data.membros == [request.auth.uid];

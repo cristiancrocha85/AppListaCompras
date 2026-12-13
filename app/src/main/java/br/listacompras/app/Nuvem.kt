@@ -13,7 +13,10 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 
@@ -56,20 +59,29 @@ object Nuvem {
     }
 
     // ---------------------------------------------------------------- leitura (fluxos ao vivo)
+    /*
+     * Logo depois de criar uma lista, o servidor ainda não a conhece e a regra de segurança
+     * pode recusar a leitura por um instante. Por isso, em caso de erro, o app tenta de novo
+     * algumas vezes antes de concluir que a pessoa não participa mais.
+     */
+    private fun <T> Flow<T>.tentarDeNovo(fim: T): Flow<T> =
+        retryWhen { _, tentativa -> if (tentativa < 4) { delay(1000L * (tentativa + 1)); true } else false }
+            .catch { emit(fim) }
+
     private fun <T> Query.fluxo(vazio: T, conv: (com.google.firebase.firestore.QuerySnapshot) -> T): Flow<T> = callbackFlow {
         val reg: ListenerRegistration = addSnapshotListener { s, e ->
-            if (e != null) trySend(vazio) else if (s != null) trySend(conv(s))
+            if (e != null) close(e) else if (s != null) trySend(conv(s))
         }
         awaitClose { reg.remove() }
-    }
+    }.tentarDeNovo(vazio)
 
     private fun <T> DocumentReference.fluxo(conv: (com.google.firebase.firestore.DocumentSnapshot) -> T?): Flow<T?> = callbackFlow {
         val reg = addSnapshotListener { s, e ->
-            // sem permissão = a pessoa saiu ou foi tirada da lista
-            if (e != null || s == null || !s.exists()) trySend(null) else trySend(conv(s))
+            // erro de permissão (repetido) = a pessoa saiu ou foi tirada da lista
+            if (e != null) close(e) else if (s == null || !s.exists()) trySend(null) else trySend(conv(s))
         }
         awaitClose { reg.remove() }
-    }
+    }.tentarDeNovo(null)
 
     fun produtos(): Flow<List<Produto>> =
         db.collection("produtos").fluxo(emptyList()) { s -> s.documents.map { it.paraProduto() }.sortedBy { chaveOrdem(it.nome) } }
@@ -145,6 +157,10 @@ object Nuvem {
         lote.commit()
     }
 
+    /**
+     * Volta a lista para "aberta" (por exemplo, para continuar uma compra parcial).
+     * Os itens comprados continuam marcados, com o valor pago; os que faltaram estão com R$ 0,00.
+     */
     fun reabrir(lista: Lista) {
         db.collection("listas").document(lista.id).update(mapOf("situacao" to Lista.SITUACAO_ABERTA,
             "encerradaEm" to FieldValue.delete(), "encerradaPor" to FieldValue.delete(), "atualizadaEm" to Timestamp.now()))
@@ -228,14 +244,17 @@ object Nuvem {
     }
 
     /**
-     * Marca ou desmarca. Se com isso todos os itens ficarem comprados, a lista fecha sozinha.
+     * Marca como comprado (com a quantidade e o valor pagos) ou desmarca.
+     * Se com isso todos os itens ficarem comprados, a lista fecha sozinha.
      * O valor pago vira o "último preço" do próprio usuário.
      */
-    fun marcar(ctx: Context, lista: Lista, item: Item, comprado: Boolean, todos: List<Item>) {
+    fun marcar(ctx: Context, lista: Lista, item: Item, comprado: Boolean, todos: List<Item>,
+               quantidade: Double = item.quantidade, valor: Double = item.valorUnit) {
         val ref = db.collection("listas").document(lista.id)
-        ref.collection("itens").document(item.id).update(mapOf(
-            "comprado" to comprado, "compradoPor" to if (comprado) nome(ctx) else ""))
-        if (comprado && item.valorUnit > 0) salvarPreco(item.chavePreco, item.valorUnit)
+        val dados = mutableMapOf<String, Any>("comprado" to comprado, "compradoPor" to if (comprado) nome(ctx) else "")
+        if (comprado) { dados["quantidade"] = quantidade; dados["valorUnit"] = valor }
+        ref.collection("itens").document(item.id).update(dados)
+        if (comprado && valor > 0) salvarPreco(item.chavePreco, valor)
         val tudoComprado = todos.isNotEmpty() && todos.all { if (it.id == item.id) comprado else it.comprado }
         if (comprado && tudoComprado && lista.aberta) {
             ref.update(mapOf("situacao" to Lista.SITUACAO_CONCLUIDA, "encerradaEm" to Timestamp.now(),

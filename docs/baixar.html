@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baixar • Lista de Compras</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f3f6f3; color: #1c2a1e; }
+  .caixa { max-width: 440px; margin: 28px auto; background: #fff; border-radius: 16px; padding: 24px 22px;
+           box-shadow: 0 2px 12px rgba(0,0,0,.08); }
+  h1 { font-size: 21px; margin: 0 0 6px; text-align: center; }
+  p { color: #4a5a4c; line-height: 1.45; }
+  .status { text-align: center; font-weight: 600; color: #2E7D32; }
+  a.botao { display: block; margin: 12px 0; padding: 14px; border-radius: 12px; text-decoration: none;
+            font-weight: 600; font-size: 17px; text-align: center; }
+  .principal { background: #2E7D32; color: #fff; }
+  .secundario { background: #e8f2e8; color: #2E7D32; }
+  .teste .principal { background: #E67E22; }
+  .teste .secundario { background: #fdebdc; color: #b35a10; }
+  .teste .status { color: #b35a10; }
+  ol { padding-left: 22px; line-height: 1.5; color: #2c3a2e; }
+  li { margin-bottom: 10px; }
+  .aviso { background: #fff8e1; border-radius: 10px; padding: 10px 12px; font-size: 14px; color: #6b5300; }
+  .escondido { display: none; }
+</style>
+</head>
+<body>
+<div class="caixa" id="caixa">
+  <h1>Instalar o app <span id="nomeApp">Lista de Compras</span></h1>
+  <p class="status" id="status">Preparando o download…</p>
+  <a class="botao principal" id="baixar" href="#">Baixar o app</a>
+
+  <h2 style="font-size:17px;margin:18px 0 6px">Como instalar</h2>
+  <ol>
+    <li>Espere o download terminar e toque no arquivo <b id="arquivo">ListaCompras.apk</b>
+        (aparece numa barra embaixo da tela ou nas notificações).</li>
+    <li>Se o celular disser que não pode instalar apps desta fonte, toque em <b>Configurações</b>,
+        ligue <b>Permitir desta fonte</b> e volte.</li>
+    <li>Toque em <b>Instalar</b>.</li>
+    <li id="passoLista" class="escondido">Depois de instalar, toque no botão abaixo
+        (ou no link do convite de novo) para entrar na lista.</li>
+  </ol>
+  <a class="botao secundario escondido" id="entrar" href="#">Já instalei: entrar na lista</a>
+
+  <p class="aviso">O app não vem da Play Store, por isso o celular pode mostrar avisos como
+  “este arquivo pode ser perigoso” ou “app desconhecido”. É normal: toque em <b>Baixar mesmo assim</b>
+  ou <b>Instalar mesmo assim</b>.</p>
+</div>
+<script>
+  var repo = 'cristiancrocha85/AppListaCompras';
+  var q = new URLSearchParams(location.search);
+  var l = q.get('l') || '', c = q.get('c') || '', teste = q.get('t') === '1';
+  var arquivo = teste ? 'ListaComprasTeste.apk' : 'ListaCompras.apk';
+  var paginaReleases = 'https://github.com/' + repo + '/releases';
+  var status = document.getElementById('status');
+  var botao = document.getElementById('baixar');
+  document.getElementById('arquivo').textContent = arquivo;
+
+  if (teste) {
+    document.getElementById('caixa').className += ' teste';
+    document.getElementById('nomeApp').textContent = 'Lista TESTE';
+  }
+
+  // Convite: botão para entrar na lista depois de instalar
+  if (l && c) {
+    var esquema = teste ? 'listacompras-teste' : 'listacompras';
+    var pacote = teste ? 'br.listacompras.app.teste' : 'br.listacompras.app';
+    document.getElementById('entrar').href = 'intent://convite?l=' + encodeURIComponent(l) + '&c=' +
+      encodeURIComponent(c) + '#Intent;scheme=' + esquema + ';package=' + pacote + ';end';
+    document.getElementById('entrar').classList.remove('escondido');
+    document.getElementById('passoLista').classList.remove('escondido');
+  }
+
+  function comecar(url) {
+    botao.href = url;
+    status.textContent = 'O download vai começar. Se não começar, toque no botão abaixo.';
+    setTimeout(function () { location.href = url; }, 700);
+  }
+
+  if (!teste) {
+    // a versão oficial mais nova sempre fica neste endereço
+    comecar('https://github.com/' + repo + '/releases/latest/download/' + arquivo);
+  } else {
+    // a de teste é "pré-lançamento": procura a mais nova pela lista de versões
+    fetch('https://api.github.com/repos/' + repo + '/releases?per_page=30')
+      .then(function (r) { return r.json(); })
+      .then(function (lista) {
+        var rel = (lista || []).filter(function (x) { return /^android-teste-v/.test(x.tag_name); })[0];
+        var asset = rel && (rel.assets || []).filter(function (a) { return a.name === arquivo; })[0];
+        if (asset) comecar(asset.browser_download_url);
+        else throw new Error('sem apk');
+      })
+      .catch(function () {
+        botao.href = paginaReleases;
+        botao.textContent = 'Abrir a página de downloads';
+        status.textContent = 'Não deu para achar o arquivo automaticamente.';
+      });
+  }
+</script>
+</body>
+</html>

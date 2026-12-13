@@ -9,6 +9,7 @@ import android.net.Uri
 import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -205,6 +206,7 @@ fun TelaLista(id: String, porId: Map<String, Produto>, produtos: List<Produto>, 
 
     var adicionar by remember { mutableStateOf(false) }
     var editando by remember { mutableStateOf<Item?>(null) }
+    var comprando by remember { mutableStateOf<Item?>(null) }
     var confirmarFim by remember { mutableStateOf(false) }
     var confirmarExcluir by remember { mutableStateOf(false) }
     var confirmarSair by remember { mutableStateOf(false) }
@@ -257,7 +259,7 @@ fun TelaLista(id: String, porId: Map<String, Produto>, produtos: List<Produto>, 
                             Button(onClick = { copiar = itens }) { Text("Comprar de novo") }
                             if (l.parcial) {
                                 Spacer(Modifier.width(8.dp))
-                                OutlinedButton(onClick = { copiar = pendentes }) { Text("Nova com o que faltou") }
+                                OutlinedButton(onClick = { Nuvem.reabrir(l) }) { Text("Continuar esta lista") }
                             }
                         }
                     }
@@ -278,10 +280,10 @@ fun TelaLista(id: String, porId: Map<String, Produto>, produtos: List<Produto>, 
                         val c = catAtual
                         item(key = "cat_$c") { Cabecalho(c) }
                     }
-                    item(key = it2.id) { LinhaItem(it2, porId, true, { c -> Nuvem.marcar(ctx, l, it2, c, itens) }) { editando = it2 } }
+                    item(key = it2.id) { LinhaItem(it2, porId, true, { c -> if (c) comprando = it2 else Nuvem.marcar(ctx, l, it2, false, itens) }) { editando = it2 } }
                 }
                 if (comprados.isNotEmpty()) item(key = "carrinho") { Cabecalho("No carrinho (${comprados.size})") }
-                items(comprados, key = { it.id }) { it2 -> LinhaItem(it2, porId, true, { c -> Nuvem.marcar(ctx, l, it2, c, itens) }) { editando = it2 } }
+                items(comprados, key = { it.id }) { it2 -> LinhaItem(it2, porId, true, { c -> if (c) comprando = it2 else Nuvem.marcar(ctx, l, it2, false, itens) }) { editando = it2 } }
             } else {
                 if (comprados.isNotEmpty()) item(key = "comprado") { Cabecalho("Comprado • ${moeda(totalComprado)}") }
                 items(comprados, key = { it.id }) { it2 -> LinhaItem(it2, porId, false) }
@@ -291,9 +293,15 @@ fun TelaLista(id: String, porId: Map<String, Produto>, produtos: List<Produto>, 
         }
     }
 
-    if (adicionar) DialogoAdicionar(produtos, precos, { adicionar = false },
-        noCatalogo = { p, q, v -> Nuvem.adicionarItem(id, p, q, v) },
-        avulso = { nome, q, v -> Nuvem.adicionarAvulso(id, nome, q, v) })
+    if (adicionar) DialogoAdicionar(produtos, itens.map { it.produtoId }.toSet(), { adicionar = false },
+        noCatalogo = { p, q -> Nuvem.adicionarItem(id, p, q, 0.0) },
+        avulso = { nome, q -> Nuvem.adicionarAvulso(id, nome, q, 0.0) })
+    comprando?.let { item ->
+        DialogoComprar(item, porId, precos[item.chavePreco] ?: 0.0, { comprando = null }) { q, v ->
+            comprando = null
+            Nuvem.marcar(ctx, l, item, true, itens, q, v)
+        }
+    }
     editando?.let { item ->
         DialogoItem(item, porId, { editando = null },
             salvar = { q, v -> editando = null; Nuvem.alterarItem(id, item, q, v) },
@@ -304,7 +312,8 @@ fun TelaLista(id: String, porId: Map<String, Produto>, produtos: List<Produto>, 
         Confirmar("Encerrar compra",
             if (faltam == 0) "Todos os itens foram comprados. Fechar a lista?"
             else "$faltam ${if (faltam == 1) "item não foi comprado e fica" else "itens não foram comprados e ficam"} " +
-                "com valor R$ 0,00. A lista fecha como compra parcial.\n\nDepois dá para criar uma lista nova só com o que faltou.",
+                "com valor R$ 0,00. A lista fecha como compra parcial.\n\nDepois é só tocar em \"Continuar esta lista\" " +
+                "para comprar o que faltou: o que já foi comprado fica riscado, com o valor pago.",
             { confirmarFim = false }) { confirmarFim = false; Nuvem.encerrar(l, itens) }
     }
     copiar?.let { base ->
@@ -362,20 +371,27 @@ private fun LinhaItem(it2: Item, porId: Map<String, Produto>, aberta: Boolean,
     HorizontalDivider()
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DialogoAdicionar(produtos: List<Produto>, precos: Map<String, Double>, fechar: () -> Unit,
-                     noCatalogo: (Produto, Double, Double) -> Unit, avulso: (String, Double, Double) -> Unit) {
+fun DialogoAdicionar(produtos: List<Produto>, naLista: Set<String>, fechar: () -> Unit,
+                     noCatalogo: (Produto, Double) -> Unit, avulso: (String, Double) -> Unit) {
     val ctx = LocalContext.current
     var busca by remember { mutableStateOf("") }
+    var secao by remember { mutableStateOf("Todos") }
     var escolhido by remember { mutableStateOf<Produto?>(null) }
     var nomeAvulso by remember { mutableStateOf<String?>(null) }
-    var q by remember { mutableStateOf("1") }
-    var v by remember { mutableStateOf("") }
+    var q by remember { mutableStateOf(100L) }
     val chave = slug(busca)
-    val achados = remember(chave, produtos) {
-        if (chave.isEmpty()) produtos.take(12) else produtos.filter { slug(it.nome).contains(chave) }.take(12)
+    // só as seções que têm produto, na ordem dos corredores
+    val secoes = remember(produtos) {
+        listOf("Todos") + CATEGORIAS.filter { c -> produtos.any { it.categoria == c } } +
+            produtos.map { it.categoria }.filter { it !in CATEGORIAS }.distinct()
     }
-    fun limpar() { escolhido = null; nomeAvulso = null; busca = ""; q = "1"; v = "" }
+    val achados = remember(chave, secao, produtos) {
+        // buscando, procura em todas as seções
+        produtos.filter { (chave.isNotEmpty() || secao == "Todos" || it.categoria == secao) && (chave.isEmpty() || slug(it.nome).contains(chave)) }
+    }
+    fun limpar() { escolhido = null; nomeAvulso = null; busca = ""; q = 100L }
 
     AlertDialog(onDismissRequest = fechar,
         title = { Text("Adicionar item") },
@@ -385,24 +401,35 @@ fun DialogoAdicionar(produtos: List<Produto>, precos: Map<String, Double>, fecha
                 val av = nomeAvulso
                 if (p == null && av == null) {
                     OutlinedTextField(busca, { busca = it }, label = { Text("Buscar produto") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-                    Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                        achados.forEach { pr ->
-                            Row(Modifier.fillMaxWidth().clickable {
-                                escolhido = pr; v = valorTxt(precos[pr.id] ?: 0.0)
-                            }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                IconeProduto(pr.nome, pr.icone, pr.categoria, pr.iconePng, 32.dp, Modifier.padding(end = 10.dp))
-                                Text(pr.nome, fontSize = 16.sp)
-                            }
+                    Row(Modifier.padding(vertical = 6.dp).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        secoes.forEach { c ->
+                            FilterChip(selected = secao == c, onClick = { secao = c }, label = { Text(c) })
                         }
-                        if (busca.isNotBlank() && achados.none { slug(it.nome) == chave }) {
+                    }
+                    // (Column com rolagem, e não LazyColumn: dentro de diálogo a lista "preguiçosa" dá erro)
+                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        if (busca.isNotBlank() && produtos.none { slug(it.nome) == chave }) {
                             Text("+ Adicionar \"${busca.trim()}\" (fora do catálogo)", Modifier.fillMaxWidth().clickable {
                                 nomeAvulso = busca.trim().replaceFirstChar { it.uppercase() }
-                                v = valorTxt(precos[slug(busca)] ?: 0.0)
                             }.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (achados.isEmpty()) {
+                            Text("Nenhum produto encontrado.", color = Color.Gray, modifier = Modifier.padding(vertical = 10.dp))
+                        }
+                        achados.forEach { pr ->
+                            Row(Modifier.fillMaxWidth().clickable { escolhido = pr }.padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                IconeProduto(pr.nome, pr.icone, pr.categoria, pr.iconePng, 36.dp, Modifier.padding(end = 10.dp))
+                                Text(pr.nome, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                                if (pr.id in naLista) Text("na lista", fontSize = 12.sp, color = Color.Gray)
+                            }
                         }
                     }
                 } else {
+                    val unidade = p?.unidade ?: "un"
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconeProduto(p?.nome ?: av!!, p?.icone ?: "", p?.categoria ?: "Outros", p?.iconePng, 48.dp,
                             Modifier.padding(end = 10.dp))
@@ -410,19 +437,15 @@ fun DialogoAdicionar(produtos: List<Produto>, precos: Map<String, Double>, fecha
                     }
                     if (av != null) Text("Não está no catálogo: vai só nesta lista, e o nome é enviado como sugestão.",
                         fontSize = 12.sp, color = Color.Gray)
-                    OutlinedTextField(q, { q = it }, label = { Text("Quantidade (${p?.unidade ?: "un"})") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    OutlinedTextField(v, { v = it }, label = { Text("Valor unitário (R$)") }, singleLine = true,
-                        supportingText = { Text(if (v.isNotBlank()) "Último preço que você pagou" else "Pode deixar em branco") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    CampoQuantidade(q, unidade, { q = it })
+                    Text("O valor você coloca na hora de marcar como comprado.", fontSize = 12.sp, color = Color.Gray)
                 }
             }
         },
         confirmButton = {
             if (escolhido != null || nomeAvulso != null) TextButton(onClick = {
-                val quant = (num(q) ?: 1.0).takeIf { it > 0 } ?: 1.0
-                val valor = num(v) ?: 0.0
-                escolhido?.let { noCatalogo(it, quant, valor) } ?: nomeAvulso?.let { avulso(it, quant, valor) }
+                val quant = (q / 100.0).takeIf { it > 0 } ?: 1.0
+                escolhido?.let { noCatalogo(it, quant) } ?: nomeAvulso?.let { avulso(it, quant) }
                 Toast(ctx, "Adicionado")
                 limpar()   // continua aberto para o próximo
             }) { Text("Adicionar") }
@@ -434,11 +457,12 @@ fun DialogoAdicionar(produtos: List<Produto>, precos: Map<String, Double>, fecha
         })
 }
 
+/** Ao marcar como comprado: confirma a quantidade e o valor pago (já vem o último preço). */
 @Composable
-fun DialogoItem(item: Item, porId: Map<String, Produto>, fechar: () -> Unit,
-                salvar: (Double, Double) -> Unit, remover: () -> Unit) {
-    var q by remember { mutableStateOf(qtd(item.quantidade)) }
-    var v by remember { mutableStateOf(valorTxt(item.valorUnit)) }
+fun DialogoComprar(item: Item, porId: Map<String, Produto>, sugestao: Double, fechar: () -> Unit,
+                   confirmar: (Double, Double) -> Unit) {
+    var q by remember { mutableStateOf(centesimos(item.quantidade)) }
+    var v by remember { mutableStateOf(centesimos(if (item.valorUnit > 0) item.valorUnit else sugestao)) }
     AlertDialog(onDismissRequest = fechar,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -449,15 +473,42 @@ fun DialogoItem(item: Item, porId: Map<String, Produto>, fechar: () -> Unit,
         },
         text = {
             Column {
-                OutlinedTextField(q, { q = it }, label = { Text("Quantidade (${item.unidade})") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                OutlinedTextField(v, { v = it }, label = { Text("Valor unitário (R$)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                CampoQuantidade(q, item.unidade, { q = it })
+                CampoValor(v, { v = it }, ajuda = if (v > 0 && v == centesimos(sugestao) && item.valorUnit == 0.0)
+                    "Último preço que você pagou" else "Pode deixar em branco")
+                if (q > 0 && v > 0) Text("Total: ${moeda(q / 100.0 * v / 100.0)}", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { confirmar((q / 100.0).takeIf { it > 0 } ?: item.quantidade, v / 100.0) }) {
+                Text("Comprado")
+            }
+        },
+        dismissButton = { TextButton(onClick = fechar) { Text("Cancelar") } })
+}
+
+@Composable
+fun DialogoItem(item: Item, porId: Map<String, Produto>, fechar: () -> Unit,
+                salvar: (Double, Double) -> Unit, remover: () -> Unit) {
+    var q by remember { mutableStateOf(centesimos(item.quantidade)) }
+    var v by remember { mutableStateOf(centesimos(item.valorUnit)) }
+    AlertDialog(onDismissRequest = fechar,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconeProduto(item.nome, item.icone, item.categoria, porId[item.produtoId]?.iconePng, 36.dp,
+                    Modifier.padding(end = 10.dp))
+                Text(item.nome)
+            }
+        },
+        text = {
+            Column {
+                CampoQuantidade(q, item.unidade, { q = it })
+                if (item.comprado) CampoValor(v, { v = it })
                 TextButton(onClick = remover) { Text("Tirar da lista", color = VERMELHO) }
             }
         },
         confirmButton = {
-            TextButton(onClick = { salvar(num(q)?.takeIf { it > 0 } ?: item.quantidade, num(v) ?: item.valorUnit) }) { Text("Salvar") }
+            TextButton(onClick = { salvar((q / 100.0).takeIf { it > 0 } ?: item.quantidade, v / 100.0) }) { Text("Salvar") }
         },
         dismissButton = { TextButton(onClick = fechar) { Text("Cancelar") } })
 }

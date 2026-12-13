@@ -25,16 +25,16 @@
   <p>Abra no app <b id="nomeApp">Lista de Compras</b> para ver e marcar os itens.</p>
   <a class="botao principal" id="abrir" href="#">Abrir no app</a>
   <a class="botao secundario" id="baixar" href="#">Ainda não tenho o app: baixar</a>
-  <p><small>Depois de instalar, volte aqui e toque em <b>Abrir no app</b>.<br>
-  O Android pode pedir para liberar a instalação de apps desta fonte.</small></p>
+  <p><small>Se você ainda não tem o app, o download começa sozinho e a página mostra como instalar.</small></p>
 </div>
 <script>
   var q = new URLSearchParams(location.search);
   var l = q.get('l') || '', c = q.get('c') || '', teste = q.get('t') === '1';
   var pacote = teste ? 'br.listacompras.app.teste' : 'br.listacompras.app';
   var esquema = teste ? 'listacompras-teste' : 'listacompras';
-  var repo = 'https://github.com/cristiancrocha85/AppListaCompras/releases';
-  var baixar = teste ? repo : repo + '/latest';
+  // sem o app instalado, vai para a página que já baixa o APK sozinho
+  var baixar = 'https://cristiancrocha85.github.io/AppListaCompras/baixar.html?l=' + encodeURIComponent(l) +
+               '&c=' + encodeURIComponent(c) + (teste ? '&t=1' : '');
   if (teste) {
     document.getElementById('caixa').className += ' teste';
     document.getElementById('nomeApp').textContent = 'Lista TESTE';

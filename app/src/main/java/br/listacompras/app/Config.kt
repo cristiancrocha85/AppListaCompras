@@ -16,7 +16,7 @@ object Config {
     /** Páginas do GitHub Pages (pasta docs/ do repositório). */
     const val PAGINAS = "https://cristiancrocha85.github.io/AppListaCompras"
     const val PRIVACIDADE = "$PAGINAS/privacidade.html"
-    val DOWNLOAD get() = "https://github.com/$GITHUB_REPO/releases" + if (EH_TESTE) "" else "/latest"
+    val DOWNLOAD get() = "$PAGINAS/baixar.html" + if (EH_TESTE) "?t=1" else ""
 
     /** Link que o usuário manda para convidar alguém para uma lista. */
     fun linkConvite(listaId: String, codigo: String): String =
