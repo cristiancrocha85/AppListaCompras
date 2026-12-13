@@ -33,6 +33,7 @@ data class Lista(
     val id: String, val nome: String, val dono: String, val membros: List<String>,
     val nomes: Map<String, String>, val codigo: String, val situacao: String,
     val criadaEm: Timestamp?, val encerradaEm: Timestamp?, val encerradaPor: String,
+    val faltaram: Int = 0,
 ) {
     val aberta get() = situacao == SITUACAO_ABERTA
     val parcial get() = situacao == SITUACAO_PARCIAL
@@ -53,6 +54,8 @@ data class Item(
     val subtotal get() = quantidade * valorUnit
     /** Chave do produto para o "último preço pago". */
     val chavePreco get() = produtoId.ifBlank { slug(nome) }
+    /** Último preço guardado por unidade de compra (o fardo tem preço diferente da unidade). */
+    fun chavePrecoEm(un: String) = chavePreco + "__" + slug(un)
 }
 
 private fun DocumentSnapshot.txt(c: String) = getString(c) ?: ""
@@ -65,11 +68,26 @@ fun DocumentSnapshot.paraProduto() = Produto(id, txt("nome"), txt("categoria").i
 fun DocumentSnapshot.paraLista() = Lista(id, txt("nome"), txt("dono"),
     (get("membros") as? List<String>) ?: emptyList(), (get("nomes") as? Map<String, String>) ?: emptyMap(),
     txt("codigo"), txt("situacao").ifBlank { Lista.SITUACAO_ABERTA }, getTimestamp("criadaEm"),
-    getTimestamp("encerradaEm"), txt("encerradaPor"))
+    getTimestamp("encerradaEm"), txt("encerradaPor"), num("faltaram").toInt())
 
 fun DocumentSnapshot.paraItem() = Item(id, txt("produtoId"), txt("nome"), txt("categoria").ifBlank { "Outros" },
     txt("unidade").ifBlank { "un" }, txt("icone"), num("quantidade").takeIf { it > 0 } ?: 1.0, num("valorUnit"),
     getBoolean("comprado") == true, txt("compradoPor"), getBoolean("avulso") == true, getTimestamp("criadoEm"))
+
+/** Unidades que a pessoa pode escolher ao adicionar/comprar (a do catálogo vem primeiro). */
+val UNIDADES_COMPRA = listOf("un", "pct", "kg", "L", "fardo", "cx", "dz", "g", "ml")
+
+fun unidadesPara(padrao: String) = (listOf(padrao) + UNIDADES_COMPRA.take(5)).distinct()
+
+/** "2 fardos", "1 fardo", "3 pct", "1,50 kg" */
+fun qtdUn(q: Double, un: String): String {
+    val n = qtd(q)
+    return if (un == "fardo" && q != 1.0) "$n fardos" else "$n $un"
+}
+
+/** Último preço pago desta unidade (ou o antigo, de antes de existir a unidade na chave). */
+fun precoSugerido(precos: Map<String, Double>, item: Item, un: String = item.unidade): Double =
+    precos[item.chavePrecoEm(un)] ?: (if (un == item.unidade) precos[item.chavePreco] else null) ?: 0.0
 
 /** "Papel higiênico" -> "papel_higienico" (mesma regra do PC e dos nomes das figuras). */
 fun slug(txt: String?): String = java.text.Normalizer.normalize(txt ?: "", java.text.Normalizer.Form.NFD)

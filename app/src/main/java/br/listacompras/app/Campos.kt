@@ -1,6 +1,12 @@
 package br.listacompras.app
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,4 +71,27 @@ fun CampoQuantidade(centesimos: Long, unidade: String, aoMudar: (Long) -> Unit, 
         aoMudar(if (virgula) d else d * 100)
     }, label = { Text("Quantidade ($unidade)") }, singleLine = true, modifier = modifier,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+}
+
+/** Rótulo do campo de valor conforme a unidade de compra. */
+fun rotuloValor(un: String) = when (un.lowercase()) {
+    "kg", "l", "g", "ml" -> "Valor por $un"
+    "fardo" -> "Valor do fardo (total)"
+    "pct" -> "Valor do pacote"
+    "cx" -> "Valor da caixa"
+    "dz" -> "Valor da dúzia"
+    else -> "Valor unitário"
+}
+
+/** Escolha da unidade de compra: un, pct, kg, L, fardo… (a do catálogo vem primeiro). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun EscolherUnidade(padrao: String, atual: String, aoMudar: (String) -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        Modifier.padding(vertical = 4.dp).horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        (unidadesPara(padrao) + atual).distinct().forEach { u ->
+            FilterChip(selected = u == atual, onClick = { aoMudar(u) }, label = { Text(if (u == "fardo") "Fardo" else u) })
+        }
+    }
 }

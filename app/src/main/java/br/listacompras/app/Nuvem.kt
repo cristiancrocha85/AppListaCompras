@@ -193,6 +193,7 @@ object Nuvem {
             lote.update(ref.collection("itens").document(it.id), "valorUnit", 0.0)
         }
         lote.update(ref, mapOf(
+            "faltaram" to itens.count { !it.comprado },
             "situacao" to if (parcial) Lista.SITUACAO_PARCIAL else Lista.SITUACAO_CONCLUIDA,
             "encerradaEm" to Timestamp.now(), "encerradaPor" to uid, "atualizadaEm" to Timestamp.now()))
         lote.commit()
@@ -203,7 +204,7 @@ object Nuvem {
      * Os itens comprados continuam marcados, com o valor pago; os que faltaram estão com R$ 0,00.
      */
     fun reabrir(lista: Lista) {
-        db.collection("listas").document(lista.id).update(mapOf("situacao" to Lista.SITUACAO_ABERTA,
+        db.collection("listas").document(lista.id).update(mapOf("situacao" to Lista.SITUACAO_ABERTA, "faltaram" to 0,
             "encerradaEm" to FieldValue.delete(), "encerradaPor" to FieldValue.delete(), "atualizadaEm" to Timestamp.now()))
     }
 
@@ -262,22 +263,22 @@ object Nuvem {
         "quantidade" to quantidade, "valorUnit" to valor, "comprado" to false, "compradoPor" to "",
         "avulso" to avulso, "criadoEm" to Timestamp.now())
 
-    fun adicionarItem(listaId: String, p: Produto, quantidade: Double, valor: Double) {
+    fun adicionarItem(listaId: String, p: Produto, quantidade: Double, valor: Double, unidade: String = p.unidade) {
         db.collection("listas").document(listaId).collection("itens").document()
-            .set(dadosItem(p.id, p.nome, p.categoria, p.unidade, p.icone, quantidade, valor, false))
+            .set(dadosItem(p.id, p.nome, p.categoria, unidade, p.icone, quantidade, valor, false))
     }
 
     /** Produto fora do catálogo: entra só nesta lista e vira sugestão para o administrador. */
-    fun adicionarAvulso(listaId: String, nome: String, quantidade: Double, valor: Double) {
+    fun adicionarAvulso(listaId: String, nome: String, quantidade: Double, valor: Double, unidade: String = "un") {
         db.collection("listas").document(listaId).collection("itens").document()
-            .set(dadosItem("", nome, "Outros", "un", "", quantidade, valor, true))
+            .set(dadosItem("", nome, "Outros", unidade, "", quantidade, valor, true))
         db.collection("sugestoes").add(mapOf("nome" to nome.take(60), "criadaEm" to Timestamp.now()))
     }
 
-    fun alterarItem(listaId: String, item: Item, quantidade: Double, valor: Double) {
+    fun alterarItem(listaId: String, item: Item, quantidade: Double, valor: Double, unidade: String = item.unidade) {
         db.collection("listas").document(listaId).collection("itens").document(item.id)
-            .update(mapOf("quantidade" to quantidade, "valorUnit" to valor))
-        if (item.comprado && valor > 0) salvarPreco(item.chavePreco, valor)
+            .update(mapOf("quantidade" to quantidade, "valorUnit" to valor, "unidade" to unidade))
+        if (item.comprado && valor > 0) salvarPreco(item.chavePrecoEm(unidade), valor)
     }
 
     fun removerItem(listaId: String, item: Item) {
@@ -290,12 +291,12 @@ object Nuvem {
      * O valor pago vira o "último preço" do próprio usuário.
      */
     fun marcar(ctx: Context, lista: Lista, item: Item, comprado: Boolean, todos: List<Item>,
-               quantidade: Double = item.quantidade, valor: Double = item.valorUnit) {
+               quantidade: Double = item.quantidade, valor: Double = item.valorUnit, unidade: String = item.unidade) {
         val ref = db.collection("listas").document(lista.id)
         val dados = mutableMapOf<String, Any>("comprado" to comprado, "compradoPor" to if (comprado) nome(ctx) else "")
-        if (comprado) { dados["quantidade"] = quantidade; dados["valorUnit"] = valor }
+        if (comprado) { dados["quantidade"] = quantidade; dados["valorUnit"] = valor; dados["unidade"] = unidade }
         ref.collection("itens").document(item.id).update(dados)
-        if (comprado && valor > 0) salvarPreco(item.chavePreco, valor)
+        if (comprado && valor > 0) salvarPreco(item.chavePrecoEm(unidade), valor)
         val tudoComprado = todos.isNotEmpty() && todos.all { if (it.id == item.id) comprado else it.comprado }
         if (comprado && tudoComprado && lista.aberta) {
             ref.update(mapOf("situacao" to Lista.SITUACAO_CONCLUIDA, "encerradaEm" to Timestamp.now(),
