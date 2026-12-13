@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -99,6 +100,45 @@ object Nuvem {
             s.documents.associate { it.id to ((it.get("valor") as? Number)?.toDouble() ?: 0.0) }
         }
 
+    // ---------------------------------------------------------------- contatos
+    private fun contatosRef() = db.collection("usuarios").document(uid).collection("contatos")
+
+    fun contatos(): Flow<List<Contato>> =
+        contatosRef().fluxo(emptyList()) { s -> s.documents.map { it.paraContato() }.sortedBy { chaveOrdem(it.nome) } }
+
+    /**
+     * Guarda como contato todo mundo que está nas minhas listas (e atualiza o nome).
+     * Quem eu tirei dos contatos ("removido") não volta sozinho.
+     */
+    fun lembrarPessoas(listas: List<Lista>, atuais: List<Contato>) {
+        if (uid.isBlank()) return
+        val porUid = atuais.associateBy { it.uid }
+        val vistos = mutableMapOf<String, String>()
+        listas.forEach { l -> l.membros.filter { it != uid }.forEach { m -> vistos[m] = l.nomeDe(m) } }
+        vistos.forEach { (m, nome) ->
+            val c = porUid[m]
+            if (c == null) contatosRef().document(m).set(mapOf("nome" to nome), SetOptions.merge())
+            else if (!c.removido && c.nome != nome && nome != "Alguém") contatosRef().document(m).update("nome", nome)
+        }
+    }
+
+    fun marcarSempre(c: Contato, sempre: Boolean) {
+        contatosRef().document(c.uid).update("sempre", sempre)
+    }
+
+    fun tirarContato(c: Contato) {
+        contatosRef().document(c.uid).update(mapOf("removido" to true, "sempre" to false))
+    }
+
+    /** Dono: coloca contatos direto na lista (sem link). Aparece na hora para a pessoa. */
+    fun adicionarPessoas(lista: Lista, pessoas: List<Contato>) {
+        if (pessoas.isEmpty()) return
+        val dados = mutableMapOf<String, Any>("membros" to FieldValue.arrayUnion(*pessoas.map { it.uid }.toTypedArray()),
+            "atualizadaEm" to Timestamp.now())
+        pessoas.forEach { dados["nomes.${it.uid}"] = it.nome }
+        db.collection("listas").document(lista.id).update(dados)
+    }
+
     // ---------------------------------------------------------------- listas
     private val aleatorio = SecureRandom()
     private fun novoCodigo(): String {
@@ -106,15 +146,16 @@ object Nuvem {
         return (1..24).map { letras[aleatorio.nextInt(letras.length)] }.joinToString("")
     }
 
-    private fun dadosNovaLista(ctx: Context, nome: String) = hashMapOf(
-        "nome" to nome, "dono" to uid, "membros" to listOf(uid), "nomes" to mapOf(uid to nome(ctx)),
+    private fun dadosNovaLista(ctx: Context, nome: String, pessoas: List<Contato> = emptyList()) = hashMapOf(
+        "nome" to nome, "dono" to uid, "membros" to listOf(uid) + pessoas.map { it.uid }.filter { it != uid }.distinct(),
+        "nomes" to (pessoas.associate { it.uid to it.nome } + (uid to nome(ctx))),
         "codigo" to novoCodigo(), "situacao" to Lista.SITUACAO_ABERTA, "criadaEm" to Timestamp.now(),
         "atualizadaEm" to Timestamp.now())
 
-    /** Cria uma lista vazia e devolve o id (não espera a internet). */
-    fun criarLista(ctx: Context, nome: String): String {
+    /** Cria uma lista vazia, já com as pessoas escolhidas, e devolve o id (não espera a internet). */
+    fun criarLista(ctx: Context, nome: String, pessoas: List<Contato> = emptyList()): String {
         val ref = db.collection("listas").document()
-        ref.set(dadosNovaLista(ctx, nome))
+        ref.set(dadosNovaLista(ctx, nome, pessoas))
         return ref.id
     }
 
@@ -278,11 +319,13 @@ object Nuvem {
             if (l.dono == eu) excluirLista(l)
             else d.reference.update("membros", FieldValue.arrayRemove(eu)).await()
         }
-        val precos = db.collection("usuarios").document(eu).collection("precos").get().await()
-        precos.documents.chunked(400).forEach { parte ->
-            val lote = db.batch()
-            parte.forEach { lote.delete(it.reference) }
-            lote.commit().await()
+        for (sub in listOf("precos", "contatos")) {
+            val docs = db.collection("usuarios").document(eu).collection(sub).get().await()
+            docs.documents.chunked(400).forEach { parte ->
+                val lote = db.batch()
+                parte.forEach { lote.delete(it.reference) }
+                lote.commit().await()
+            }
         }
         auth.currentUser?.delete()?.await()
         sair(ctx)

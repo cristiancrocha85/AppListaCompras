@@ -93,7 +93,7 @@ fun TelaBoasVindas(snack: SnackbarHostState, temConvite: Boolean, entrou: () -> 
 // Minhas listas
 
 @Composable
-fun TelaListas(listas: List<Lista>, snack: SnackbarHostState, ir: (Tela) -> Unit) {
+fun TelaListas(listas: List<Lista>, contatos: List<Contato>, snack: SnackbarHostState, ir: (Tela) -> Unit) {
     val ctx = LocalContext.current
     var novaLista by remember { mutableStateOf(false) }
     var colarLink by remember { mutableStateOf(false) }
@@ -132,9 +132,9 @@ fun TelaListas(listas: List<Lista>, snack: SnackbarHostState, ir: (Tela) -> Unit
             items(fechadas, key = { it.id }) { l -> CartaoLista(l) { ir(Tela.Lista(l.id)) } }
         }
     }
-    if (novaLista) DialogoTexto("Nova lista", "Nome da lista", "Mercado ${hojeTxt()}", { novaLista = false }) { nome ->
+    if (novaLista) DialogoNovaLista(contatos.filter { !it.removido }, { novaLista = false }) { nome, pessoas ->
         novaLista = false
-        ir(Tela.Lista(Nuvem.criarLista(ctx, nome)))
+        ir(Tela.Lista(Nuvem.criarLista(ctx, nome, pessoas)))
     }
     if (colarLink) DialogoTexto("Entrar numa lista", "Cole aqui o link que recebeu", "", { colarLink = false }) { txt ->
         colarLink = false
@@ -371,6 +371,58 @@ private fun LinhaItem(it2: Item, porId: Map<String, Produto>, aberta: Boolean,
     HorizontalDivider()
 }
 
+/** Nova lista: nome e com quem compartilhar (quem tem ⭐ "sempre" já vem marcado). */
+@Composable
+fun DialogoNovaLista(contatos: List<Contato>, fechar: () -> Unit, criar: (String, List<Contato>) -> Unit) {
+    var nome by remember { mutableStateOf("Mercado ${hojeTxt()}") }
+    var marcados by remember { mutableStateOf(contatos.filter { it.sempre }.map { it.uid }.toSet()) }
+    AlertDialog(onDismissRequest = fechar,
+        title = { Text("Nova lista") },
+        text = {
+            Column {
+                OutlinedTextField(nome, { nome = it }, label = { Text("Nome da lista") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                if (contatos.isNotEmpty()) {
+                    Text("Compartilhar com:", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                    Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                        contatos.forEach { c ->
+                            LinhaPessoa(c, c.uid in marcados,
+                                marcar = { m -> marcados = if (m) marcados + c.uid else marcados - c.uid })
+                        }
+                    }
+                    Text("⭐ = sempre compartilhar (já vem marcado nas próximas listas).", fontSize = 12.sp, color = Color.Gray)
+                } else {
+                    Text("Depois de criar, toque em Compartilhar para mandar o link. Quem entrar uma vez " +
+                        "aparece aqui nas próximas listas, sem precisar de link.", fontSize = 12.sp, color = Color.Gray,
+                        modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = nome.isNotBlank(), onClick = {
+                criar(nome.trim(), contatos.filter { it.uid in marcados })
+            }) { Text("Criar") }
+        },
+        dismissButton = { TextButton(onClick = fechar) { Text("Cancelar") } })
+}
+
+/** Uma pessoa com caixinha (opcional) e a estrela de "sempre compartilhar". */
+@Composable
+fun LinhaPessoa(c: Contato, marcado: Boolean?, marcar: (Boolean) -> Unit = {}, extra: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (marcado != null) Checkbox(checked = marcado, onCheckedChange = marcar)
+        else Icon(Icons.Default.Person, null, Modifier.padding(end = 10.dp))
+        Text(c.nome, Modifier.weight(1f), fontSize = 16.sp)
+        IconButton(onClick = { Nuvem.marcarSempre(c, !c.sempre) }) {
+            Icon(Icons.Default.Star,
+                if (c.sempre) "Sempre compartilhar: ligado" else "Sempre compartilhar: desligado",
+                tint = if (c.sempre) Color(0xFFF9A825) else Color(0xFFD0D0D0))
+        }
+        extra()
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DialogoAdicionar(produtos: List<Produto>, naLista: Set<String>, fechar: () -> Unit,
@@ -517,11 +569,12 @@ fun DialogoItem(item: Item, porId: Map<String, Produto>, fechar: () -> Unit,
 // Compartilhar por link
 
 @Composable
-fun TelaCompartilhar(id: String, snack: SnackbarHostState, voltar: () -> Unit) {
+fun TelaCompartilhar(id: String, contatos: List<Contato>, snack: SnackbarHostState, voltar: () -> Unit) {
     val ctx = LocalContext.current
     val l by remember(id) { Nuvem.lista(id) }.collectAsState(initial = null)
     var tirar by remember { mutableStateOf<String?>(null) }
     var trocar by remember { mutableStateOf(false) }
+    var escolherPessoas by remember { mutableStateOf(false) }
     val lista = l
     Scaffold(topBar = { Barra("Compartilhar", voltar) }, snackbarHost = { SnackbarHost(snack) }) { pad ->
         if (lista == null) {
@@ -532,8 +585,18 @@ fun TelaCompartilhar(id: String, snack: SnackbarHostState, voltar: () -> Unit) {
         val link = Config.linkConvite(lista.id, lista.codigo)
         val mensagem = "Vamos usar a lista \"${lista.nome}\" juntos no app Lista de Compras. Toque no link para entrar:\n$link\n\n" +
             "Se ainda não tiver o app, a página mostra como baixar."
+        val disponiveis = contatos.filter { !it.removido && it.uid !in lista.membros }
         Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState())) {
             Text(lista.nome, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            if (souDono && disponiveis.isNotEmpty()) {
+                Button(onClick = { escolherPessoas = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Icon(Icons.Default.Add, null, Modifier.padding(end = 8.dp)); Text("Adicionar pessoa")
+                }
+                Text("Para quem já participou de uma lista com você: entra direto, sem link.",
+                    fontSize = 12.sp, color = Color.Gray)
+                Spacer(Modifier.height(12.dp))
+                Text("Pessoa nova? Mande o link:", fontWeight = FontWeight.Bold)
+            }
             Text("Mande o link para uma pessoa ou para um grupo do WhatsApp. Quem tocar no link entra na lista " +
                 "e vê as mesmas coisas que você, na hora. Não precisa de e-mail nem de cadastro.",
                 color = Color.DarkGray, modifier = Modifier.padding(vertical = 8.dp))
@@ -576,6 +639,26 @@ fun TelaCompartilhar(id: String, snack: SnackbarHostState, voltar: () -> Unit) {
         if (trocar) Confirmar("Gerar link novo", "O link que você já mandou vai parar de funcionar.", { trocar = false }) {
             trocar = false; Nuvem.trocarCodigo(lista)
         }
+        if (escolherPessoas) {
+            var marcados by remember { mutableStateOf(setOf<String>()) }
+            AlertDialog(onDismissRequest = { escolherPessoas = false },
+                title = { Text("Adicionar pessoa") },
+                text = {
+                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        disponiveis.forEach { c ->
+                            LinhaPessoa(c, c.uid in marcados, { m -> marcados = if (m) marcados + c.uid else marcados - c.uid })
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = marcados.isNotEmpty(), onClick = {
+                        escolherPessoas = false
+                        Nuvem.adicionarPessoas(lista, disponiveis.filter { it.uid in marcados })
+                        Toast(ctx, "Pronto: a lista já aparece para essas pessoas")
+                    }) { Text("Adicionar") }
+                },
+                dismissButton = { TextButton(onClick = { escolherPessoas = false }) { Text("Cancelar") } })
+        }
     }
 }
 
@@ -591,7 +674,7 @@ private fun compartilhar(ctx: Context, texto: String, pacote: String?) {
 // Configurações
 
 @Composable
-fun TelaConfig(listas: List<Lista>, snack: SnackbarHostState, procurarAtualizacao: () -> Unit,
+fun TelaConfig(listas: List<Lista>, contatos: List<Contato>, snack: SnackbarHostState, procurarAtualizacao: () -> Unit,
                saiu: () -> Unit, voltar: () -> Unit) {
     val ctx = LocalContext.current
     val escopo = rememberCoroutineScope()
@@ -600,6 +683,8 @@ fun TelaConfig(listas: List<Lista>, snack: SnackbarHostState, procurarAtualizaca
     var jaUsada by remember { mutableStateOf<ContaGoogle.JaUsada?>(null) }
     var excluir by remember { mutableStateOf(0) }
     var ocupado by remember { mutableStateOf(false) }
+    var tirarContato by remember { mutableStateOf<Contato?>(null) }
+    val pessoas = contatos.filter { !it.removido }
 
     Scaffold(topBar = { Barra("Configurações", voltar) }, snackbarHost = { SnackbarHost(snack) }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState())) {
@@ -631,6 +716,19 @@ fun TelaConfig(listas: List<Lista>, snack: SnackbarHostState, procurarAtualizaca
             }
 
             Spacer(Modifier.height(16.dp))
+            Text("Pessoas", fontWeight = FontWeight.Bold)
+            if (pessoas.isEmpty()) Text("Quem participar de uma lista com você aparece aqui.", fontSize = 13.sp, color = Color.Gray)
+            else {
+                Text("Toque na ⭐ para compartilhar sempre: a pessoa já vem marcada em toda lista nova.",
+                    fontSize = 13.sp, color = Color.Gray)
+                pessoas.forEach { c ->
+                    LinhaPessoa(c, null) {
+                        IconButton(onClick = { tirarContato = c }) { Icon(Icons.Default.Close, "Tirar dos contatos", tint = Color.Gray) }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
             Text("App", fontWeight = FontWeight.Bold)
             Text("Versão ${BuildConfig.VERSION_NAME} • ${Config.textoAmbiente()}")
             OutlinedButton(onClick = procurarAtualizacao) { Text("Procurar atualização") }
@@ -645,6 +743,12 @@ fun TelaConfig(listas: List<Lista>, snack: SnackbarHostState, procurarAtualizaca
         }
     }
 
+    tirarContato?.let { c ->
+        Confirmar("Tirar ${c.nome}", "${c.nome} sai da sua lista de pessoas e não aparece mais ao criar listas. " +
+            "As listas que vocês já têm juntos continuam como estão.", { tirarContato = null }) {
+            tirarContato = null; Nuvem.tirarContato(c)
+        }
+    }
     jaUsada?.let { e ->
         Confirmar("Conta já usada", "Essa conta Google já tem listas no app (de outro celular ou de antes).\n\n" +
             "Entrar com ela? As listas que você criou neste celular sem conta ficam para trás.", { jaUsada = null }) {

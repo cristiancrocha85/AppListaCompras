@@ -1,13 +1,17 @@
 package br.listacompras.app
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -32,6 +36,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Convite recebido por link (lista, código), esperando o usuário entrar no app. */
         val convitePendente = MutableStateFlow<Pair<String, String>?>(null)
+        const val EXTRA_LISTA = "lista"
+        /** Lista para abrir (quando a pessoa toca no aviso de lista nova). */
+        val abrirLista = MutableStateFlow<String?>(null)
         /** Muda toda vez que a pessoa volta para o app (para procurar atualização). */
         val voltouAoApp = MutableStateFlow(0L)
     }
@@ -44,6 +51,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lerConvite(intent)
+        Avisos.agendar(this)
         setContent {
             // Oficial verde, teste laranja: para não confundir os dois apps
             val cores = if (Config.EH_TESTE) lightColorScheme(
@@ -63,6 +71,7 @@ class MainActivity : ComponentActivity() {
 
     private fun lerConvite(i: Intent?) {
         Config.lerConvite(i?.dataString)?.let { convitePendente.value = it }
+        i?.getStringExtra(EXTRA_LISTA)?.let { abrirLista.value = it }
     }
 }
 
@@ -157,6 +166,32 @@ fun App() {
     val listas by remember(uid) { Nuvem.minhasListas() }.collectAsState(initial = emptyList())
     val precos by remember(uid) { Nuvem.meusPrecos() }.collectAsState(initial = emptyMap())
     val porId = remember(produtos) { produtos.associateBy { it.id } }
+    val contatos by remember(uid) { Nuvem.contatos() }.collectAsState(initial = null)
+
+    // Guarda as pessoas das minhas listas como contatos, e as listas que já vi (para o aviso de lista nova)
+    LaunchedEffect(listas, contatos) {
+        val c = contatos ?: return@LaunchedEffect
+        Nuvem.lembrarPessoas(listas, c)
+        Avisos.lembrar(ctx, listas.map { it.id })
+    }
+
+    // Pede (uma vez) para mostrar o aviso "Fulano compartilhou uma lista com você"
+    val pedirAviso = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(uid) {
+        val p = ctx.getSharedPreferences("avisos", Context.MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= 33 && !Avisos.podeAvisar(ctx) && !p.getBoolean("pediu", false)) {
+            p.edit().putBoolean("pediu", true).apply()
+            pedirAviso.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Tocou no aviso de lista nova
+    val abrir by MainActivity.abrirLista.collectAsState()
+    LaunchedEffect(abrir) {
+        val id = abrir ?: return@LaunchedEffect
+        tela = Tela.Lista(id)
+        MainActivity.abrirLista.value = null
+    }
 
     // Entrar numa lista pelo link recebido
     var entrando by remember { mutableStateOf(false) }
@@ -179,10 +214,10 @@ fun App() {
     }
 
     when (val t = tela) {
-        Tela.Listas -> TelaListas(listas, snack) { tela = it }
+        Tela.Listas -> TelaListas(listas, contatos ?: emptyList(), snack) { tela = it }
         is Tela.Lista -> TelaLista(t.id, porId, produtos, precos, snack) { tela = it }
-        is Tela.Compartilhar -> TelaCompartilhar(t.id, snack) { tela = Tela.Lista(t.id) }
-        Tela.Configuracoes -> TelaConfig(listas, snack,
+        is Tela.Compartilhar -> TelaCompartilhar(t.id, contatos ?: emptyList(), snack) { tela = Tela.Lista(t.id) }
+        Tela.Configuracoes -> TelaConfig(listas, contatos ?: emptyList(), snack,
             procurarAtualizacao = {
                 escopo.launch {
                     try {

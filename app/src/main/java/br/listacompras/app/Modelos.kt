@@ -12,10 +12,17 @@ import com.google.firebase.firestore.DocumentSnapshot
  *  listas/{id}                   nome, dono, membros (uids), nomes {uid: nome}, codigo (do link),
  *                                situacao (aberta | concluida | parcial), datas
  *  listas/{id}/itens/{id}        produto, quantidade, valor, comprado, quem comprou
+ *  usuarios/{uid}/contatos/{uid} pessoas que já participaram de uma lista comigo (nome, sempre, removido)
  */
 
 val CATEGORIAS = listOf("Hortifrúti", "Padaria", "Carnes", "Laticínios", "Mercearia", "Bebidas",
     "Congelados", "Higiene", "Limpeza", "Pet", "Outros")   // na ordem mais comum dos corredores
+
+/** Pessoa que já participou de alguma lista comigo. [sempre] = entra em toda lista nova. */
+data class Contato(val uid: String, val nome: String, val sempre: Boolean, val removido: Boolean)
+
+fun DocumentSnapshot.paraContato() = Contato(id, txt("nome").ifBlank { "Alguém" }, getBoolean("sempre") == true,
+    getBoolean("removido") == true)
 
 data class Produto(
     val id: String, val nome: String, val categoria: String, val unidade: String,

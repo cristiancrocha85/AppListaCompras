@@ -7,6 +7,7 @@ rules_version = '2';
 //                                (só o software do administrador, com a chave de serviço)
 //  sugestoes/{id}                o usuário só cria (nome do produto); ninguém lê pelo app
 //  usuarios/{uid}/precos/{chave} último preço pago: só o próprio usuário
+//  usuarios/{uid}/contatos/{uid} pessoas que já participaram de uma lista comigo: só o próprio usuário
 //  listas/{id}                   só os membros veem; entra quem tem o código do link
 //  listas/{id}/itens/{id}        só os membros da lista
 service cloud.firestore {
@@ -63,9 +64,11 @@ service cloud.firestore {
 
       // resource == null: lista que ainda não chegou ao servidor (logo depois de criar). Não mostra nada.
       allow read: if resource == null || membro();
+      // Quem cria pode já colocar seus contatos (pessoas que já participaram de uma lista com ele)
       allow create: if logado()
         && request.resource.data.dono == request.auth.uid
-        && request.resource.data.membros == [request.auth.uid];
+        && request.auth.uid in request.resource.data.membros
+        && request.resource.data.membros.size() <= 50;
       allow update: if (membro() && mesmoDono() && (dono() || membroComum())) || entrouPeloLink();
       allow delete: if dono();
 
