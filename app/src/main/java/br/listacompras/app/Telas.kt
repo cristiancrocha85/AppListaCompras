@@ -97,6 +97,7 @@ fun TelaListas(listas: List<Lista>, contatos: List<Contato>, aviso: Aviso?, snac
     val ctx = LocalContext.current
     var novaLista by remember { mutableStateOf(false) }
     var colarLink by remember { mutableStateOf(false) }
+    var indicar by remember { mutableStateOf(false) }
     var avisoFechado by remember {
         mutableStateOf(ctx.getSharedPreferences("lista", Context.MODE_PRIVATE).getString("avisoFechado", "") ?: "")
     }
@@ -111,6 +112,7 @@ fun TelaListas(listas: List<Lista>, contatos: List<Contato>, aviso: Aviso?, snac
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Mais") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Entrar numa lista com um link") }, onClick = { menu = false; colarLink = true })
+                    DropdownMenuItem(text = { Text("Indicar o app (QR Code)") }, onClick = { menu = false; indicar = true })
                     DropdownMenuItem(text = { Text("Configurações") }, onClick = { menu = false; ir(Tela.Configuracoes) })
                 }
             }
@@ -154,6 +156,7 @@ fun TelaListas(listas: List<Lista>, contatos: List<Contato>, aviso: Aviso?, snac
         novaLista = false
         ir(Tela.Lista(Nuvem.criarLista(ctx, nome, pessoas)))
     }
+    if (indicar) DialogoIndicar { indicar = false }
     if (colarLink) DialogoTexto("Entrar numa lista", "Cole aqui o link que recebeu", "", { colarLink = false }) { txt ->
         colarLink = false
         val c = Config.lerConvite(txt)
@@ -785,7 +788,7 @@ fun TelaCompartilhar(id: String, contatos: List<Contato>, snack: SnackbarHostSta
     }
 }
 
-private fun compartilhar(ctx: Context, texto: String, pacote: String?) {
+fun compartilhar(ctx: Context, texto: String, pacote: String?) {
     val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto)
     if (pacote != null) {
         try { ctx.startActivity(Intent(i).setPackage(pacote)); return } catch (_: ActivityNotFoundException) { }
@@ -807,6 +810,7 @@ fun TelaConfig(listas: List<Lista>, contatos: List<Contato>, snack: SnackbarHost
     var excluir by remember { mutableStateOf(0) }
     var ocupado by remember { mutableStateOf(false) }
     var tirarContato by remember { mutableStateOf<Contato?>(null) }
+    var indicar by remember { mutableStateOf(false) }
     val pessoas = contatos.filter { !it.removido }
 
     Scaffold(topBar = { Barra("Configurações", voltar) }, snackbarHost = { SnackbarHost(snack) }) { pad ->
@@ -855,6 +859,7 @@ fun TelaConfig(listas: List<Lista>, contatos: List<Contato>, snack: SnackbarHost
             Text("App", fontWeight = FontWeight.Bold)
             Text("Versão ${BuildConfig.VERSION_NAME} • ${Config.textoAmbiente()}")
             OutlinedButton(onClick = procurarAtualizacao) { Text("Procurar atualização") }
+            OutlinedButton(onClick = { indicar = true }) { Text("Indicar o app (QR Code)") }
             TextButton(onClick = { abrir(ctx, Config.PRIVACIDADE) }) { Text("Política de privacidade") }
 
             Spacer(Modifier.height(24.dp))
@@ -866,6 +871,7 @@ fun TelaConfig(listas: List<Lista>, contatos: List<Contato>, snack: SnackbarHost
         }
     }
 
+    if (indicar) DialogoIndicar { indicar = false }
     tirarContato?.let { c ->
         Confirmar("Tirar ${c.nome}", "${c.nome} sai da sua lista de pessoas e não aparece mais ao criar listas. " +
             "As listas que vocês já têm juntos continuam como estão.", { tirarContato = null }) {
