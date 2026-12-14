@@ -169,6 +169,9 @@ fun App() {
     val contatos by remember(uid) { Nuvem.contatos() }.collectAsState(initial = null)
     val aviso by remember(uid) { Nuvem.aviso() }.collectAsState(initial = null)
     val novidades by remember(uid) { Nuvem.novidades() }.collectAsState(initial = null)
+    val frequentes by remember(uid) { Nuvem.frequentes() }.collectAsState(initial = emptyList())
+    val categorias by remember(uid) { Nuvem.categorias() }.collectAsState(initial = null)
+    Categorias.ordem = categorias ?: CATEGORIAS_PADRAO
     LaunchedEffect(uid) { Nuvem.registrarUso(ctx) }
 
     // Guarda as pessoas das minhas listas como contatos, e as listas que já vi (para o aviso de lista nova)
@@ -218,7 +221,7 @@ fun App() {
 
     when (val t = tela) {
         Tela.Listas -> TelaListas(listas, contatos ?: emptyList(), aviso, novidades, snack) { tela = it }
-        is Tela.Lista -> TelaLista(t.id, porId, produtos, precos, snack) { tela = it }
+        is Tela.Lista -> key(categorias) { TelaLista(t.id, porId, produtos, precos, frequentes, snack) { tela = it } }
         is Tela.Compartilhar -> TelaCompartilhar(t.id, contatos ?: emptyList(), snack) { tela = Tela.Lista(t.id) }
         Tela.Configuracoes -> TelaConfig(listas, contatos ?: emptyList(), snack,
             procurarAtualizacao = {

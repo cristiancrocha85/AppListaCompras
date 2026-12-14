@@ -1,4 +1,8 @@
-1.0.8
+1.0.9
 Novidades:
-• Quando entrarem produtos novos no catálogo, o app avisa: aparece uma faixa verde no topo ("3 produtos novos no catálogo: …") e uma notificação no celular.
-• Aviso no topo: o X agora só esconde o aviso até você abrir o app de novo; uma mensagem nova aparece na hora.
+• "Você sempre compra": ao adicionar, aparecem primeiro os produtos que você mais coloca nas listas.
+• Observação no item (ex.: "sem lactose", "marca X"), que aparece para todos da lista.
+• Desfazer: tirou um item ou desmarcou sem querer? Toque em "Desfazer".
+• Enviar a lista como texto (menu ⋮), para quem não tem o app.
+• Orçamento da compra (menu ⋮): o app avisa se o previsto passar do limite.
+• A ordem das seções segue a definida pelo administrador.

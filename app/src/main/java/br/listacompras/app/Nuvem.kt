@@ -191,7 +191,7 @@ object Nuvem {
         lote.set(ref, dadosNovaLista(ctx, nome))
         itens.forEach { i ->
             lote.set(ref.collection("itens").document(), dadosItem(i.produtoId, i.nome, i.categoria, i.unidade,
-                i.icone, i.quantidade, 0.0, i.avulso))
+                i.icone, i.quantidade, 0.0, i.avulso, i.obs))
         }
         lote.commit()
         if (origem.dono == uid && origem.membros.size > 1) {
@@ -275,28 +275,57 @@ object Nuvem {
 
     // ---------------------------------------------------------------- itens
     private fun dadosItem(produtoId: String, nome: String, categoria: String, unidade: String, icone: String,
-                          quantidade: Double, valor: Double, avulso: Boolean) = hashMapOf(
+                          quantidade: Double, valor: Double, avulso: Boolean, obs: String = "") = hashMapOf<String, Any>(
         "produtoId" to produtoId, "nome" to nome, "categoria" to categoria, "unidade" to unidade, "icone" to icone,
         "quantidade" to quantidade, "valorUnit" to valor, "comprado" to false, "compradoPor" to "",
-        "avulso" to avulso, "criadoEm" to Timestamp.now())
+        "avulso" to avulso, "criadoEm" to Timestamp.now(), "obs" to obs.trim())
 
-    fun adicionarItem(listaId: String, p: Produto, quantidade: Double, valor: Double, unidade: String = p.unidade) {
+    /** Desfazer: põe o item de volta exatamente como estava. */
+    fun restaurarItem(listaId: String, i: Item) {
+        val d = dadosItem(i.produtoId, i.nome, i.categoria, i.unidade, i.icone, i.quantidade, i.valorUnit, i.avulso, i.obs)
+        d["comprado"] = i.comprado; d["compradoPor"] = i.compradoPor
+        i.criadoEm?.let { d["criadoEm"] = it }
+        db.collection("listas").document(listaId).collection("itens").document(i.id).set(d)
+    }
+
+    fun definirOrcamento(lista: Lista, valor: Double) {
+        db.collection("listas").document(lista.id).update(mapOf("orcamento" to valor, "atualizadaEm" to Timestamp.now()))
+    }
+
+    /** Produtos que eu mais adiciono (só meus): ids, do mais para o menos. */
+    fun frequentes(): Flow<List<String>> = db.collection("usuarios").document(uid).collection("frequentes")
+        .orderBy("vezes", Query.Direction.DESCENDING).limit(15)
+        .fluxo(emptyList()) { s -> s.documents.map { it.id } }
+
+    /** Ordem das seções definida pelo administrador (null = a de sempre). */
+    @Suppress("UNCHECKED_CAST")
+    fun categorias(): Flow<List<String>?> = db.collection("config").document("categorias").fluxo {
+        (it.get("lista") as? List<String>)?.filter { c -> c.isNotBlank() }?.takeIf { l -> l.isNotEmpty() }
+    }
+
+    fun adicionarItem(listaId: String, p: Produto, quantidade: Double, valor: Double, unidade: String = p.unidade,
+                      obs: String = "") {
         db.collection("listas").document(listaId).collection("itens").document()
-            .set(dadosItem(p.id, p.nome, p.categoria, unidade, p.icone, quantidade, valor, false))
+            .set(dadosItem(p.id, p.nome, p.categoria, unidade, p.icone, quantidade, valor, false, obs))
+        // "você sempre compra": contagem só minha
+        db.collection("usuarios").document(uid).collection("frequentes").document(p.id)
+            .set(mapOf("vezes" to FieldValue.increment(1)), SetOptions.merge())
         // só conta quantas vezes o produto foi adicionado (sem dizer por quem), para o painel do administrador
         db.collection("contagens").document(p.id).set(mapOf("vezes" to FieldValue.increment(1)), SetOptions.merge())
     }
 
     /** Produto fora do catálogo: entra só nesta lista e vira sugestão para o administrador. */
-    fun adicionarAvulso(listaId: String, nome: String, quantidade: Double, valor: Double, unidade: String = "un") {
+    fun adicionarAvulso(listaId: String, nome: String, quantidade: Double, valor: Double, unidade: String = "un",
+                        obs: String = "") {
         db.collection("listas").document(listaId).collection("itens").document()
-            .set(dadosItem("", nome, "Outros", unidade, "", quantidade, valor, true))
+            .set(dadosItem("", nome, "Outros", unidade, "", quantidade, valor, true, obs))
         db.collection("sugestoes").add(mapOf("nome" to nome.take(60), "criadaEm" to Timestamp.now()))
     }
 
-    fun alterarItem(listaId: String, item: Item, quantidade: Double, valor: Double, unidade: String = item.unidade) {
+    fun alterarItem(listaId: String, item: Item, quantidade: Double, valor: Double, unidade: String = item.unidade,
+                    obs: String = item.obs) {
         db.collection("listas").document(listaId).collection("itens").document(item.id)
-            .update(mapOf("quantidade" to quantidade, "valorUnit" to valor, "unidade" to unidade))
+            .update(mapOf("quantidade" to quantidade, "valorUnit" to valor, "unidade" to unidade, "obs" to obs.trim()))
         if (item.comprado && valor > 0) salvarPreco(item.chavePrecoEm(unidade), valor)
     }
 
@@ -326,7 +355,7 @@ object Nuvem {
         // comprou menos do que foi pedido e quer deixar o resto em aberto: vira um item novo, pendente
         if (comprado && resto > 0) {
             ref.collection("itens").document().set(dadosItem(item.produtoId, item.nome, item.categoria, unidade,
-                item.icone, resto, 0.0, item.avulso))
+                item.icone, resto, 0.0, item.avulso, item.obs))
             return
         }
         val tudoComprado = todos.isNotEmpty() && todos.all { if (it.id == item.id) comprado else it.comprado }

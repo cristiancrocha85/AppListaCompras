@@ -15,8 +15,12 @@ import com.google.firebase.firestore.DocumentSnapshot
  *  usuarios/{uid}/contatos/{uid} pessoas que já participaram de uma lista comigo (nome, sempre, removido)
  */
 
-val CATEGORIAS = listOf("Hortifrúti", "Padaria", "Carnes", "Laticínios", "Mercearia", "Bebidas",
+val CATEGORIAS_PADRAO = listOf("Hortifrúti", "Padaria", "Carnes", "Laticínios", "Mercearia", "Bebidas",
     "Congelados", "Higiene", "Limpeza", "Pet", "Outros")   // na ordem mais comum dos corredores
+
+/** Ordem das seções (corredores). O administrador muda pelo software do PC (config/categorias). */
+object Categorias { @Volatile var ordem: List<String> = CATEGORIAS_PADRAO }
+val CATEGORIAS: List<String> get() = Categorias.ordem
 
 /** Pessoa que já participou de alguma lista comigo. [sempre] = entra em toda lista nova. */
 data class Contato(val uid: String, val nome: String, val sempre: Boolean, val removido: Boolean)
@@ -36,6 +40,7 @@ data class Lista(
     val nomes: Map<String, String>, val codigo: String, val situacao: String,
     val criadaEm: Timestamp?, val encerradaEm: Timestamp?, val encerradaPor: String,
     val faltaram: Int = 0,
+    val orcamento: Double = 0.0,
 ) {
     val aberta get() = situacao == SITUACAO_ABERTA
     val parcial get() = situacao == SITUACAO_PARCIAL
@@ -52,6 +57,7 @@ data class Item(
     val id: String, val produtoId: String, val nome: String, val categoria: String, val unidade: String,
     val icone: String, val quantidade: Double, val valorUnit: Double, val comprado: Boolean,
     val compradoPor: String, val avulso: Boolean, val criadoEm: Timestamp?,
+    val obs: String = "",   // observação: "sem lactose", "marca X"
 ) {
     val subtotal get() = quantidade * valorUnit
     /** Chave do produto para o "último preço pago". */
@@ -94,11 +100,12 @@ data class Aviso(val texto: String, val ativo: Boolean)
 fun DocumentSnapshot.paraLista() = Lista(id, txt("nome"), txt("dono"),
     (get("membros") as? List<String>) ?: emptyList(), (get("nomes") as? Map<String, String>) ?: emptyMap(),
     txt("codigo"), txt("situacao").ifBlank { Lista.SITUACAO_ABERTA }, getTimestamp("criadaEm"),
-    getTimestamp("encerradaEm"), txt("encerradaPor"), num("faltaram").toInt())
+    getTimestamp("encerradaEm"), txt("encerradaPor"), num("faltaram").toInt(), num("orcamento"))
 
 fun DocumentSnapshot.paraItem() = Item(id, txt("produtoId"), txt("nome"), txt("categoria").ifBlank { "Outros" },
     txt("unidade").ifBlank { "un" }, txt("icone"), num("quantidade").takeIf { it > 0 } ?: 1.0, num("valorUnit"),
-    getBoolean("comprado") == true, txt("compradoPor"), getBoolean("avulso") == true, getTimestamp("criadoEm"))
+    getBoolean("comprado") == true, txt("compradoPor"), getBoolean("avulso") == true, getTimestamp("criadoEm"),
+    txt("obs"))
 
 /** Unidades que a pessoa pode escolher ao adicionar/comprar (a do catálogo vem primeiro). */
 val UNIDADES_COMPRA = listOf("un", "pct", "kg", "L", "fardo", "cx", "dz", "g", "ml")
