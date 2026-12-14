@@ -92,15 +92,17 @@ fun TelaBoasVindas(snack: SnackbarHostState, temConvite: Boolean, entrou: () -> 
 // =====================================================================================
 // Minhas listas
 
+/** Aviso fechado no X enquanto o app está aberto (some ao fechar o app; aí o aviso volta). */
+private var avisoFechadoAgora = ""
+
 @Composable
 fun TelaListas(listas: List<Lista>, contatos: List<Contato>, aviso: Aviso?, snack: SnackbarHostState, ir: (Tela) -> Unit) {
     val ctx = LocalContext.current
     var novaLista by remember { mutableStateOf(false) }
     var colarLink by remember { mutableStateOf(false) }
     var indicar by remember { mutableStateOf(false) }
-    var avisoFechado by remember {
-        mutableStateOf(ctx.getSharedPreferences("lista", Context.MODE_PRIVATE).getString("avisoFechado", "") ?: "")
-    }
+    // O X só esconde o aviso até o app ser aberto de novo (não fica guardado). Mensagem nova aparece na hora.
+    var avisoFechado by remember { mutableStateOf(avisoFechadoAgora) }
     var menu by remember { mutableStateOf(false) }
     val abertas = listas.filter { it.aberta }.sortedByDescending { it.criadaEm }
     val parciais = listas.filter { it.parcial }.sortedByDescending { it.encerradaEm ?: it.criadaEm }
@@ -139,7 +141,7 @@ fun TelaListas(listas: List<Lista>, contatos: List<Contato>, aviso: Aviso?, snac
                         Text("📢  " + aviso.texto, Modifier.weight(1f), fontSize = 15.sp)
                         IconButton(onClick = {
                             avisoFechado = aviso.texto
-                            ctx.getSharedPreferences("lista", Context.MODE_PRIVATE).edit().putString("avisoFechado", aviso.texto).apply()
+                            avisoFechadoAgora = aviso.texto
                         }) { Icon(Icons.Default.Close, "Fechar aviso", tint = Color.Gray) }
                     }
                 }

@@ -1,3 +1,3 @@
-1.0.6
-Novidades:
-• Indicar o app: no menu ⋮ (ou em Configurações), mostra um QR Code para outra pessoa apontar a câmera e instalar o app. Também dá para mandar o link pelo WhatsApp.
+1.0.7
+Correção:
+• Aviso no topo: o X agora só esconde o aviso até você abrir o app de novo. Ele volta a aparecer depois, e uma mensagem nova aparece na hora.
