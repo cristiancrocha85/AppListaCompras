@@ -96,7 +96,11 @@ fun TelaBoasVindas(snack: SnackbarHostState, temConvite: Boolean, entrou: () -> 
 private var avisoFechadoAgora = ""
 
 @Composable
-fun TelaListas(listas: List<Lista>, contatos: List<Contato>, aviso: Aviso?, snack: SnackbarHostState, ir: (Tela) -> Unit) {
+fun TelaListas(listas: List<Lista>, contatos: List<Contato>, aviso: Aviso?, novidades: Novidades?,
+               snack: SnackbarHostState, ir: (Tela) -> Unit) {
+    val ctxN = LocalContext.current
+    var vistoAte by remember { mutableStateOf(Avisos.catalogoVisto(ctxN)) }
+    val novosNomes = novidades?.depoisDe(vistoAte).orEmpty()
     val ctx = LocalContext.current
     var novaLista by remember { mutableStateOf(false) }
     var colarLink by remember { mutableStateOf(false) }
@@ -143,6 +147,20 @@ fun TelaListas(listas: List<Lista>, contatos: List<Contato>, aviso: Aviso?, snac
                             avisoFechado = aviso.texto
                             avisoFechadoAgora = aviso.texto
                         }) { Icon(Icons.Default.Close, "Fechar aviso", tint = Color.Gray) }
+                    }
+                }
+            }
+            if (novosNomes.isNotEmpty()) item(key = "novidades") {
+                Card(Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9))) {
+                    Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("🆕  " + (if (novosNomes.size == 1) "Produto novo no catálogo: " else "${novosNomes.size} produtos novos no catálogo: ") +
+                            resumoNomes(novosNomes, 4), Modifier.weight(1f), fontSize = 15.sp)
+                        IconButton(onClick = {
+                            val ate = novidades?.em ?: System.currentTimeMillis()
+                            vistoAte = ate
+                            Avisos.marcarCatalogoVisto(ctxN, ate)
+                        }) { Icon(Icons.Default.Close, "Fechar", tint = Color.Gray) }
                     }
                 }
             }

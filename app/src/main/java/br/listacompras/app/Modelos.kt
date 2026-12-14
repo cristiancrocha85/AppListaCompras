@@ -68,6 +68,25 @@ fun DocumentSnapshot.paraProduto() = Produto(id, txt("nome"), txt("categoria").i
     txt("unidade").ifBlank { "un" }, txt("icone"), txt("iconePng"),
     (get("apelidos") as? List<String>).orEmpty(), (get("unidades") as? List<String>).orEmpty())
 
+/** Produtos que entraram no catálogo (o software do PC grava em config/catalogo). */
+data class Novidades(val novos: List<Pair<String, Long>>, val em: Long) {
+    /** Nomes que entraram depois de [desde] (milissegundos). */
+    fun depoisDe(desde: Long) = novos.filter { it.second > desde }.map { it.first }.distinct()
+}
+
+@Suppress("UNCHECKED_CAST")
+fun DocumentSnapshot.paraNovidades(): Novidades {
+    val l = (get("novos") as? List<Map<String, Any?>>).orEmpty().mapNotNull { m ->
+        val n = m["nome"] as? String ?: return@mapNotNull null
+        n to ((m["em"] as? Timestamp)?.toDate()?.time ?: 0L)
+    }
+    return Novidades(l, getTimestamp("novosEm")?.toDate()?.time ?: 0L)
+}
+
+/** "Picanha, Alcatra, Filé mignon e mais 20" */
+fun resumoNomes(nomes: List<String>, max: Int = 3) =
+    if (nomes.size <= max) nomes.joinToString(", ") else nomes.take(max).joinToString(", ") + " e mais ${nomes.size - max}"
+
 /** Aviso que o administrador publica para aparecer no topo do app. */
 data class Aviso(val texto: String, val ativo: Boolean)
 

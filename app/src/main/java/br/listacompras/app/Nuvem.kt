@@ -105,6 +105,8 @@ object Nuvem {
         Aviso(it.getString("texto").orEmpty(), it.getBoolean("ativo") == true)
     }
 
+    fun novidades(): Flow<Novidades?> = db.collection("config").document("catalogo").fluxo { it.paraNovidades() }
+
     /** Uma vez por dia guarda só a versão do app e o dia (para o painel do administrador contar). */
     fun registrarUso(ctx: Context) {
         if (uid.isBlank()) return

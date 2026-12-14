@@ -34,6 +34,35 @@ import java.util.concurrent.TimeUnit
  */
 object Avisos {
     private const val CANAL = "listas_novas"
+    private const val CANAL_CATALOGO = "catalogo_novo"
+
+    /** Até quando a pessoa já viu os produtos novos (milissegundos). 0 = nunca abriu (não avisa o passado). */
+    fun catalogoVisto(ctx: Context): Long {
+        val p = prefs(ctx)
+        if (!p.contains("catalogoVisto")) p.edit().putLong("catalogoVisto", System.currentTimeMillis()).apply()
+        return p.getLong("catalogoVisto", 0L)
+    }
+
+    fun marcarCatalogoVisto(ctx: Context, ate: Long) {
+        prefs(ctx).edit().putLong("catalogoVisto", ate).putLong("catalogoNotificado", ate).apply()
+    }
+
+    private fun avisarCatalogo(ctx: Context, nomes: List<String>) {
+        if (!podeAvisar(ctx) || nomes.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= 26) {
+            ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CANAL_CATALOGO, "Produtos novos no catálogo", NotificationManager.IMPORTANCE_LOW))
+        }
+        val abrir = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pi = PendingIntent.getActivity(ctx, 7, abrir, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(ctx, CANAL_CATALOGO)
+            .setSmallIcon(R.drawable.ic_aviso)
+            .setContentTitle(if (nomes.size == 1) "Produto novo no catálogo" else "${nomes.size} produtos novos no catálogo")
+            .setContentText(resumoNomes(nomes))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(nomes.joinToString(", ")))
+            .setContentIntent(pi).setAutoCancel(true).build()
+        try { NotificationManagerCompat.from(ctx).notify(7, n) } catch (_: SecurityException) { }
+    }
     private const val TRABALHO = "procurar_listas_novas"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("avisos", Context.MODE_PRIVATE)
@@ -95,6 +124,17 @@ object Avisos {
                         .forEach { avisar(applicationContext, it.id, it.nomeDe(it.dono), it.nome) }
                 }
                 lembrar(applicationContext, docs.map { it.id })
+                // produtos novos no catálogo: lê só um documento (config/catalogo)
+                val visto = catalogoVisto(applicationContext)
+                val notificado = maxOf(visto, prefs(applicationContext).getLong("catalogoNotificado", 0L))
+                val nov = Firebase.firestore.collection("config").document("catalogo").get(Source.SERVER).await()
+                if (nov.exists()) {
+                    val n = nov.paraNovidades()
+                    if (n.em > notificado) {
+                        avisarCatalogo(applicationContext, n.depoisDe(visto))
+                        prefs(applicationContext).edit().putLong("catalogoNotificado", n.em).apply()
+                    }
+                }
                 Result.success()
             } catch (_: Exception) {
                 Result.retry()
