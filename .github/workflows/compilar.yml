@@ -1,0 +1,37 @@
+# Só confere se o app compila (sem publicar nada). Roda ao enviar para o ramo "compilar".
+# Os erros do Kotlin viram anotações (aparecem no resumo da execução).
+name: Conferir compilação
+
+on:
+  push:
+    branches: [compilar]
+
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: google-services de exemplo
+        run: |
+          mkdir -p app/src/beta
+          sed "s/PACOTE/br.listacompras.app.teste/" .github/google-services-exemplo.json > app/src/beta/google-services.json
+      - name: Compilar (Kotlin)
+        run: |
+          set +e
+          gradle compileBetaDebugKotlin --console=plain > build.log 2>&1
+          R=$?
+          grep -E '^e: ' build.log | head -40 | while IFS= read -r l; do
+            f=$(echo "$l" | sed -E 's#^e: file://[^ ]*/(app/src/[^:]*):([0-9]+):([0-9]+) (.*)#\1#')
+            ln=$(echo "$l" | sed -E 's#^e: file://[^ ]*/app/src/[^:]*:([0-9]+):([0-9]+) .*#\1#')
+            m=$(echo "$l" | sed -E 's#^e: file://[^ ]*/app/src/[^:]*:[0-9]+:[0-9]+ (.*)#\1#')
+            echo "::error file=$f,line=$ln::$m"
+          done
+          if [ $R -ne 0 ] && ! grep -q '^e: ' build.log; then tail -40 build.log | while IFS= read -r l; do echo "::error::$l"; done; fi
+          exit $R
