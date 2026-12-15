@@ -1,8 +1,6 @@
-1.0.9
-Novidades:
-• "Você sempre compra": ao adicionar, aparecem primeiro os produtos que você mais coloca nas listas.
-• Observação no item (ex.: "sem lactose", "marca X"), que aparece para todos da lista.
-• Desfazer: tirou um item ou desmarcou sem querer? Toque em "Desfazer".
-• Enviar a lista como texto (menu ⋮), para quem não tem o app.
-• Orçamento da compra (menu ⋮): o app avisa se o previsto passar do limite.
-• A ordem das seções segue a definida pelo administrador.
+1.1.0
+Cara nova!
+• Tela inicial com a compra em andamento em destaque (progresso, quanto já gastou e o orçamento), atalhos e as listas em cartões.
+• Tela da lista: progresso no topo, filtros "Faltando / No carrinho / Tudo" e um botão grande para marcar cada item.
+• Adicionar item: abre por baixo, com os produtos em grade com figuras, botões − e + na quantidade e busca por voz (toque no microfone).
+• Nova seção "Frios".

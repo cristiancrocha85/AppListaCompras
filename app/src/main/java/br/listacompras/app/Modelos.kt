@@ -15,7 +15,7 @@ import com.google.firebase.firestore.DocumentSnapshot
  *  usuarios/{uid}/contatos/{uid} pessoas que já participaram de uma lista comigo (nome, sempre, removido)
  */
 
-val CATEGORIAS_PADRAO = listOf("Hortifrúti", "Padaria", "Carnes", "Laticínios", "Mercearia", "Bebidas",
+val CATEGORIAS_PADRAO = listOf("Hortifrúti", "Padaria", "Carnes", "Frios", "Laticínios", "Mercearia", "Bebidas",
     "Congelados", "Higiene", "Limpeza", "Pet", "Outros")   // na ordem mais comum dos corredores
 
 /** Ordem das seções (corredores). O administrador muda pelo software do PC (config/categorias). */
