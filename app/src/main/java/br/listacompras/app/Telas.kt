@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.view.WindowManager
 import androidx.compose.foundation.background
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -721,10 +722,11 @@ fun LinhaPessoa(c: Contato, marcado: Boolean?, marcar: (Boolean) -> Unit = {}, e
 fun DialogoAdicionar(produtos: List<Produto>, itens: List<Item>, frequentes: List<String>, fechar: () -> Unit,
                      noCatalogo: (Produto, Double, String, String) -> Unit, avulso: (String, Double, String, String) -> Unit,
                      somar: (Item, Double) -> Unit, trocar: (Item, Double, String) -> Unit) {
-    val naLista = remember(itens) { itens.map { it.produtoId }.filter { it.isNotBlank() }.toSet() }
+    val naLista = remember(itens) { itens.filter { !it.comprado }.map { it.produtoId }.filter { it.isNotBlank() }.toSet() }
     // produto que já está na lista: pergunta antes (não deixa repetir)
     var repetido by remember { mutableStateOf<Item?>(null) }
     val ctx = LocalContext.current
+    val cor = MaterialTheme.colorScheme.primary
     var busca by remember { mutableStateOf("") }
     var secao by remember { mutableStateOf("Todos") }
     var escolhido by remember { mutableStateOf<Produto?>(null) }
@@ -732,6 +734,7 @@ fun DialogoAdicionar(produtos: List<Produto>, itens: List<Item>, frequentes: Lis
     var q by remember { mutableStateOf(100L) }
     var un by remember { mutableStateOf("un") }
     var obs by remember { mutableStateOf("") }
+    var comObs by remember { mutableStateOf(false) }
     val chave = slug(busca)
     // só as seções que têm produto, na ordem dos corredores
     val secoes = remember(produtos) {
@@ -743,98 +746,158 @@ fun DialogoAdicionar(produtos: List<Produto>, itens: List<Item>, frequentes: Lis
         produtos.filter { (chave.isNotEmpty() || secao == "Todos" || it.categoria == secao) &&
             (chave.isEmpty() || slug(it.nome).contains(chave) || it.apelidos.any { a -> slug(a).contains(chave) }) }
     }
-    fun limpar() { escolhido = null; nomeAvulso = null; busca = ""; q = 100L; un = "un"; obs = "" }
+    val porIdP = remember(produtos) { produtos.associateBy { it.id } }
+    val sempre = frequentes.mapNotNull { porIdP[it] }.filter { it.id !in naLista }.take(8)
+    fun limpar() { escolhido = null; nomeAvulso = null; q = 100L; un = "un"; obs = ""; comObs = false }
+    fun escolher(p: Produto) { escolhido = p; nomeAvulso = null; un = p.unidade; q = 100L; obs = ""; comObs = false }
 
-    AlertDialog(onDismissRequest = fechar,
-        title = { Text("Adicionar item") },
-        text = {
-            Column {
-                val p = escolhido
-                val av = nomeAvulso
-                if (p == null && av == null) {
-                    OutlinedTextField(busca, { busca = it }, label = { Text("Buscar produto") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-                    // "Você sempre compra": os que eu mais adiciono e que ainda não estão pendentes nesta lista
-                    val pendentesIds = itens.filter { !it.comprado }.map { it.produtoId }.toSet()
-                    val porIdP = produtos.associateBy { it.id }
-                    val sempre = frequentes.mapNotNull { porIdP[it] }.filter { it.id !in pendentesIds }.take(8)
-                    if (busca.isBlank() && sempre.isNotEmpty()) {
-                        Text("Você sempre compra:", fontSize = 13.sp, color = Color.DarkGray, modifier = Modifier.padding(top = 6.dp))
-                        Row(Modifier.padding(vertical = 4.dp).horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            sempre.forEach { pr ->
-                                AssistChip(onClick = { escolhido = pr; un = pr.unidade }, label = { Text(pr.nome) },
-                                    leadingIcon = { IconeProduto(pr.nome, pr.icone, pr.categoria, pr.iconePng, 20.dp) })
+    // Falar o nome do produto (reconhecimento de voz do próprio Android)
+    val voz = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        val txt = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!txt.isNullOrBlank()) {
+            busca = txt
+            produtos.firstOrNull { slug(it.nome) == slug(txt) || it.apelidos.any { a -> slug(a) == slug(txt) } }?.let { escolher(it) }
+        }
+    }
+
+    fun adicionar() {
+        val nome = escolhido?.nome ?: nomeAvulso ?: return
+        val pid = escolhido?.id ?: ""
+        val mesmos = itens.filter { (pid.isNotBlank() && it.produtoId == pid) || slug(it.nome) == slug(nome) }
+        val pendente = mesmos.firstOrNull { !it.comprado }
+        when {
+            pendente != null -> repetido = pendente
+            mesmos.isNotEmpty() -> repetido = mesmos.first()       // já comprado: pergunta se compra mais
+            else -> {
+                val quant = (q / 100.0).takeIf { it > 0 } ?: 1.0
+                escolhido?.let { noCatalogo(it, quant, un, obs) } ?: nomeAvulso?.let { avulso(it, quant, un, obs) }
+                Toast(ctx, "Adicionado: ${qtdUn(quant, un)} de $nome")
+                limpar()   // continua aberto para o próximo
+            }
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = fechar, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Cores.Fundo) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f)) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Adicionar à lista", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Cores.Texto, modifier = Modifier.weight(1f))
+                IconButton(onClick = fechar) { Icon(Icons.Default.Close, "Fechar") }
+            }
+            // busca + microfone
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(52.dp)
+                .background(Color.White, RoundedCornerShape(16.dp)).padding(start = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Search, null, tint = Cores.Suave)
+                androidx.compose.foundation.text.BasicTextField(busca, { busca = it }, singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = Cores.Texto),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                    decorationBox = { campo ->
+                        if (busca.isEmpty()) Text("Buscar produto… (ex.: refri)", color = Cores.Suave, fontSize = 16.sp)
+                        campo()
+                    })
+                if (busca.isNotEmpty()) IconButton(onClick = { busca = "" }) { Icon(Icons.Default.Close, "Limpar busca", tint = Cores.Suave) }
+                IconButton(onClick = {
+                    val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Fale o nome do produto")
+                    try { voz.launch(i) } catch (_: Exception) { Toast(ctx, "Este celular não tem reconhecimento de voz.") }
+                }) { Icon(Icones.Mic, "Falar o nome do produto", tint = cor) }
+            }
+            if (busca.isBlank() && sempre.isNotEmpty()) {
+                Text("Você sempre compra", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Cores.Suave,
+                    modifier = Modifier.padding(start = 18.dp, top = 4.dp))
+                Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    sempre.forEach { pr ->
+                        Surface(onClick = { escolher(pr) }, shape = RoundedCornerShape(14.dp), color = Color.White) {
+                            Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconeProduto(pr.nome, pr.icone, pr.categoria, pr.iconePng, 22.dp, Modifier.padding(end = 6.dp))
+                                Text(pr.nome, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Cores.Texto)
                             }
                         }
                     }
-                    Row(Modifier.padding(vertical = 6.dp).horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        secoes.forEach { c ->
-                            FilterChip(selected = secao == c, onClick = { secao = c }, label = { Text(c) })
+                }
+            }
+            if (busca.isBlank()) Row(Modifier.padding(vertical = 6.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                secoes.forEach { c -> Pilula(c, secao == c) { secao = c } }
+            }
+            // grade de produtos com as figuras
+            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (busca.isNotBlank() && produtos.none { slug(it.nome) == chave }) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Surface(onClick = { nomeAvulso = busca.trim().replaceFirstChar { it.uppercase() }; escolhido = null; un = "un"; q = 100L },
+                        shape = RoundedCornerShape(16.dp), color = Color.White) {
+                        Text("+ Adicionar \"${busca.trim()}\" (fora do catálogo)", color = cor, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(14.dp))
+                    }
+                }
+                if (achados.isEmpty()) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Text("Nenhum produto encontrado.", color = Cores.Suave, modifier = Modifier.padding(8.dp))
+                }
+                items(achados.size, key = { achados[it].id }) { i ->
+                    val pr = achados[i]
+                    val sel = escolhido?.id == pr.id
+                    Surface(onClick = { escolher(pr) }, shape = RoundedCornerShape(18.dp), color = Color.White,
+                        border = if (sel) androidx.compose.foundation.BorderStroke(2.dp, cor) else null) {
+                        Box {
+                            Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp, start = 4.dp, end = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                IconeProduto(pr.nome, pr.icone, pr.categoria, pr.iconePng, 48.dp)
+                                Text(pr.nome, fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = Cores.Texto, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
+                            }
+                            if (pr.id in naLista) Text("na lista", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = cor,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                    .background(cor.copy(alpha = .12f), RoundedCornerShape(99.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
                         }
                     }
-                    // (Column com rolagem, e não LazyColumn: dentro de diálogo a lista "preguiçosa" dá erro)
-                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                        if (busca.isNotBlank() && produtos.none { slug(it.nome) == chave }) {
-                            Text("+ Adicionar \"${busca.trim()}\" (fora do catálogo)", Modifier.fillMaxWidth().clickable {
-                                nomeAvulso = busca.trim().replaceFirstChar { it.uppercase() }
-                            }.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.primary)
-                        }
-                        if (achados.isEmpty()) {
-                            Text("Nenhum produto encontrado.", color = Color.Gray, modifier = Modifier.padding(vertical = 10.dp))
-                        }
-                        achados.forEach { pr ->
-                            Row(Modifier.fillMaxWidth().clickable { escolhido = pr; un = pr.unidade }.padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                IconeProduto(pr.nome, pr.icone, pr.categoria, pr.iconePng, 36.dp, Modifier.padding(end = 10.dp))
-                                Text(pr.nome, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                                if (pr.id in naLista) Text("na lista", fontSize = 12.sp, color = Color.Gray)
+                }
+            }
+            // painel do produto escolhido
+            val p = escolhido
+            val av = nomeAvulso
+            if (p != null || av != null) {
+                val nome = p?.nome ?: av!!
+                val padrao = p?.unidade ?: "un"
+                val passo = if (unidadeComVirgula(un)) 50L else 100L
+                Surface(color = Color.White, shadowElevation = 12.dp, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconeProduto(nome, p?.icone ?: "", p?.categoria ?: "Outros", p?.iconePng, 44.dp, Modifier.padding(end = 10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(nome, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Cores.Texto, maxLines = 1)
+                                Text(if (av != null) "Fora do catálogo: vai como sugestão" else "Valor você põe ao marcar",
+                                    fontSize = 12.sp, color = Cores.Suave)
+                            }
+                            Row(Modifier.background(Cores.Fundo, RoundedCornerShape(14.dp)), verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { q = maxOf(passo, q - passo) }) { Icon(Icones.Menos, "Menos", tint = cor) }
+                                Text(if (unidadeComVirgula(un)) qtd(q / 100.0).let { if (it.contains(',')) it else "$it,00" } else (q / 100).toString(),
+                                    fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Cores.Texto,
+                                    textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 40.dp))
+                                IconButton(onClick = { q += passo }) { Icon(Icons.Default.Add, "Mais", tint = cor) }
                             }
                         }
-                    }
-                } else {
-                    val padrao = p?.unidade ?: "un"
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconeProduto(p?.nome ?: av!!, p?.icone ?: "", p?.categoria ?: "Outros", p?.iconePng, 48.dp,
-                            Modifier.padding(end = 10.dp))
-                        Text(p?.nome ?: av!!, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    }
-                    if (av != null) Text("Não está no catálogo: vai só nesta lista, e o nome é enviado como sugestão.",
-                        fontSize = 12.sp, color = Color.Gray)
-                    EscolherUnidade(padrao, un, p?.unidades.orEmpty()) { un = it }
-                    CampoQuantidade(q, un, { q = it })
-                    OutlinedTextField(obs, { obs = it.take(80) }, label = { Text("Observação (opcional)") },
-                        placeholder = { Text("ex.: sem lactose, marca X") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-                    Text("O valor você coloca na hora de marcar como comprado.", fontSize = 12.sp, color = Color.Gray)
-                }
-            }
-        },
-        confirmButton = {
-            if (escolhido != null || nomeAvulso != null) TextButton(onClick = {
-                val nome = escolhido?.nome ?: nomeAvulso ?: ""
-                val pid = escolhido?.id ?: ""
-                val mesmos = itens.filter { (pid.isNotBlank() && it.produtoId == pid) || slug(it.nome) == slug(nome) }
-                val pendente = mesmos.firstOrNull { !it.comprado }
-                when {
-                    pendente != null -> repetido = pendente
-                    mesmos.isNotEmpty() -> repetido = mesmos.first()       // já comprado: pergunta se compra mais
-                    else -> {
-                        val quant = (q / 100.0).takeIf { it > 0 } ?: 1.0
-                        escolhido?.let { noCatalogo(it, quant, un, obs) } ?: nomeAvulso?.let { avulso(it, quant, un, obs) }
-                        Toast(ctx, "Adicionado")
-                        limpar()   // continua aberto para o próximo
+                        EscolherUnidade(padrao, un, p?.unidades.orEmpty()) { un = it; if (!unidadeComVirgula(it)) q = maxOf(100L, q / 100 * 100) }
+                        if (comObs) OutlinedTextField(obs, { obs = it.take(80) }, label = { Text("Observação") },
+                            placeholder = { Text("ex.: sem lactose, marca X") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                        else TextButton(onClick = { comObs = true }, contentPadding = PaddingValues(0.dp)) { Text("+ observação (ex.: sem lactose)") }
+                        Button(onClick = { adicionar() }, modifier = Modifier.fillMaxWidth().height(52.dp).padding(top = 4.dp),
+                            shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = cor)) {
+                            Text("Adicionar ${qtdUn(q / 100.0, un)} de $nome", fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                     }
                 }
-            }) { Text("Adicionar") }
-        },
-        dismissButton = {
-            TextButton(onClick = { if (escolhido != null || nomeAvulso != null) limpar() else fechar() }) {
-                Text(if (escolhido != null || nomeAvulso != null) "Voltar" else "Fechar")
             }
-        })
+        }
+    }
 
     repetido?.let { r ->
         val quant = (q / 100.0).takeIf { it > 0 } ?: 1.0
