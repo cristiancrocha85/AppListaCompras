@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -372,63 +373,94 @@ fun TelaLista(id: String, porId: Map<String, Produto>, produtos: List<Produto>, 
     val previsto = totalComprado + pendentes.sumOf { if (it.valorUnit > 0) it.subtotal else it.quantidade * precoSugerido(precos, it) }
     val somaQtd = itens.sumOf { it.quantidade }
 
+    var filtro by remember { mutableStateOf(0) }   // 0 faltando, 1 no carrinho, 2 tudo
+    val cor = MaterialTheme.colorScheme.primary
+    val progresso = if (itens.isEmpty()) 0f else comprados.size.toFloat() / itens.size
+
     Scaffold(
+        containerColor = Cores.Fundo,
         topBar = {
-            Barra(l.nome, { ir(Tela.Listas) }) {
-                IconButton(onClick = { ir(Tela.Compartilhar(id)) }) { Icon(Icons.Default.Share, "Compartilhar") }
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Mais") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Enviar como texto") }, onClick = {
-                        menu = false; compartilhar(ctx, textoDaLista(l, pendentes, comprados), null)
-                    })
-                    DropdownMenuItem(text = { Text(if (l.orcamento > 0) "Orçamento: ${moeda(l.orcamento)}" else "Definir orçamento") },
-                        onClick = { menu = false; orcar = true })
-                    DropdownMenuItem(text = { Text("Renomear") }, onClick = { menu = false; renomear = true })
-                    if (!l.aberta && souDono) DropdownMenuItem(text = { Text("Reabrir a lista") },
-                        onClick = { menu = false; Nuvem.reabrir(l) })
-                    if (souDono) DropdownMenuItem(text = { Text("Excluir lista", color = VERMELHO) },
-                        onClick = { menu = false; confirmarExcluir = true })
-                    else DropdownMenuItem(text = { Text("Sair da lista", color = VERMELHO) },
-                        onClick = { menu = false; confirmarSair = true })
+            Column(Modifier.fillMaxWidth().background(cor).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BotaoClaro(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") { ir(Tela.Listas) }
+                    Text((if (Config.EH_TESTE) "TESTE · " else "") + l.nome, color = Color.White, fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+                    BotaoClaro(Icons.Default.Share, "Compartilhar") { ir(Tela.Compartilhar(id)) }
+                    Spacer(Modifier.width(8.dp))
+                    Box {
+                        BotaoClaro(Icons.Default.MoreVert, "Mais opções") { menu = true }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Enviar como texto") }, onClick = {
+                                menu = false; compartilhar(ctx, textoDaLista(l, pendentes, comprados), null)
+                            })
+                            DropdownMenuItem(text = { Text(if (l.orcamento > 0) "Orçamento: ${moeda(l.orcamento)}" else "Definir orçamento") },
+                                onClick = { menu = false; orcar = true })
+                            DropdownMenuItem(text = { Text("Renomear") }, onClick = { menu = false; renomear = true })
+                            if (!l.aberta && souDono) DropdownMenuItem(text = { Text("Reabrir a lista") },
+                                onClick = { menu = false; Nuvem.reabrir(l) })
+                            if (souDono) DropdownMenuItem(text = { Text("Excluir lista", color = VERMELHO) },
+                                onClick = { menu = false; confirmarExcluir = true })
+                            else DropdownMenuItem(text = { Text("Sair da lista", color = VERMELHO) },
+                                onClick = { menu = false; confirmarSair = true })
+                        }
+                    }
+                }
+                Row(Modifier.padding(top = 14.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(64.dp)) {
+                        CircularProgressIndicator(progress = { progresso }, modifier = Modifier.fillMaxSize(), color = Color(0xFFB9F09A),
+                            trackColor = Color.White.copy(alpha = .2f), strokeWidth = 7.dp, gapSize = 0.dp)
+                        Text("${(progresso * 100).toInt()}%", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                    }
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text(if (l.aberta) "No carrinho" else "Total da compra", color = Color.White.copy(alpha = .85f), fontSize = 13.sp)
+                        Text(moeda(if (l.aberta) totalComprado else totalGeral), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("${comprados.size} de ${itens.size} itens" +
+                            if (l.aberta && pendentes.isNotEmpty() && previsto > totalComprado) " · previsto ${moeda(previsto)}" else "",
+                            color = Color.White.copy(alpha = .85f), fontSize = 12.sp)
+                    }
+                }
+                if (l.orcamento > 0) {
+                    val gasto = if (l.aberta) totalComprado else totalGeral
+                    val conta = if (l.aberta) maxOf(previsto, totalComprado) else totalGeral
+                    val (txt, corTxt) = when {
+                        gasto > l.orcamento -> "Passou em ${moeda(gasto - l.orcamento)}" to Color(0xFFFFC2B8)
+                        l.aberta && conta > l.orcamento -> "Previsto passa em ${moeda(conta - l.orcamento)}" to Color(0xFFFFD9A8)
+                        else -> "sobra ${moeda(l.orcamento - conta)}" to Color(0xFFC9F2B4)
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp).background(Color.White.copy(alpha = .12f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)) {
+                        Text("Orçamento ${moeda(l.orcamento)}", color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(txt, color = corTxt, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         },
-        floatingActionButton = {
-            if (l.aberta) FloatingActionButton(onClick = { adicionar = true }) { Icon(Icons.Default.Add, "Adicionar item") }
-        },
         bottomBar = {
-            Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
-                Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${itens.size} ${if (itens.size == 1) "item" else "itens"} • soma das qtds: ${qtd(somaQtd)}", fontSize = 13.sp)
-                        Text(if (l.aberta) "No carrinho ${moeda(totalComprado)}" else "Total ${moeda(totalGeral)}",
-                            fontWeight = FontWeight.Bold)
-                    }
-                    if (l.aberta && pendentes.isNotEmpty() && previsto > totalComprado)
-                        Text("Previsto com o que falta: ${moeda(previsto)}", fontSize = 13.sp, color = Color.DarkGray,
-                            modifier = Modifier.align(Alignment.End))
-                    if (l.orcamento > 0) {
-                        val gasto = if (l.aberta) totalComprado else totalGeral
-                        val conta = if (l.aberta) maxOf(previsto, totalComprado) else totalGeral
-                        val (txt, cor) = when {
-                            gasto > l.orcamento -> "Passou do orçamento (${moeda(l.orcamento)}) em ${moeda(gasto - l.orcamento)}" to VERMELHO
-                            l.aberta && conta > l.orcamento -> "Atenção: o previsto passa do orçamento em ${moeda(conta - l.orcamento)}" to Color(0xFFB35A10)
-                            else -> "Orçamento ${moeda(l.orcamento)} • sobra ${moeda(l.orcamento - conta)}" to Color(0xFF2E7D32)
-                        }
-                        Text(txt, fontSize = 13.sp, color = cor, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.End))
-                    }
+            Surface(color = Color.White, shadowElevation = 10.dp) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     if (l.aberta) {
-                        Button(onClick = { confirmarFim = true }, enabled = itens.isNotEmpty(),
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Encerrar compra") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick = { confirmarFim = true }, enabled = itens.isNotEmpty(),
+                                modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp),
+                                border = androidx.compose.foundation.BorderStroke(2.dp, cor)) {
+                                Text("Encerrar compra", fontWeight = FontWeight.Bold, color = cor)
+                            }
+                            Button(onClick = { adicionar = true }, modifier = Modifier.weight(1f).height(52.dp),
+                                shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = cor)) {
+                                Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Adicionar", fontWeight = FontWeight.Bold)
+                            }
+                        }
                     } else {
                         Text((if (l.parcial) "Compra parcial" else "Compra concluída") +
-                            " em ${dataTxt(l.encerradaEm)} por ${l.nomeDe(l.encerradaPor)}",
-                            fontSize = 13.sp, color = Color.DarkGray, modifier = Modifier.padding(top = 4.dp))
-                        Row(Modifier.padding(top = 6.dp)) {
-                            Button(onClick = { copiar = itens }) { Text("Comprar de novo") }
-                            if (l.parcial) {
-                                Spacer(Modifier.width(8.dp))
-                                OutlinedButton(onClick = { Nuvem.reabrir(l) }) { Text("Continuar esta lista") }
+                            " em ${dataTxt(l.encerradaEm)} por ${l.nomeDe(l.encerradaPor)}", fontSize = 13.sp, color = Cores.Suave)
+                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { copiar = itens }, modifier = Modifier.weight(1f).height(52.dp),
+                                shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = cor)) {
+                                Text("Comprar de novo", fontWeight = FontWeight.Bold)
+                            }
+                            if (l.parcial) OutlinedButton(onClick = { Nuvem.reabrir(l) }, modifier = Modifier.weight(1f).height(52.dp),
+                                shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(2.dp, Cores.Laranja)) {
+                                Text("Continuar esta lista", fontWeight = FontWeight.Bold, color = Cores.Laranja)
                             }
                         }
                     }
@@ -437,26 +469,43 @@ fun TelaLista(id: String, porId: Map<String, Produto>, produtos: List<Produto>, 
         },
         snackbarHost = { SnackbarHost(snack) }
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 90.dp)) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (l.aberta && itens.isNotEmpty()) item(key = "filtros") {
+                Row(Modifier.padding(top = 12.dp, bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pilula("Faltando ${pendentes.size}", filtro == 0) { filtro = 0 }
+                    Pilula("No carrinho ${comprados.size}", filtro == 1) { filtro = 1 }
+                    Pilula("Tudo", filtro == 2) { filtro = 2 }
+                }
+            }
             if (itens.isEmpty()) item {
-                Text("Lista vazia. Toque em + para adicionar produtos.", color = Color.Gray, modifier = Modifier.padding(24.dp))
+                Text("Lista vazia. Toque em \"Adicionar\" para colocar produtos.", color = Cores.Suave,
+                    modifier = Modifier.padding(vertical = 32.dp, horizontal = 8.dp))
             }
             if (l.aberta) {
-                var catAtual = ""
-                pendentes.forEach { it2 ->
-                    if (it2.categoria != catAtual) {
-                        catAtual = it2.categoria
-                        val c = catAtual
-                        item(key = "cat_$c") { Cabecalho(c) }
+                if (filtro != 1) {
+                    var catAtual = ""
+                    pendentes.forEach { it2 ->
+                        if (it2.categoria != catAtual) {
+                            catAtual = it2.categoria
+                            val c = catAtual
+                            item(key = "cat_$c") { Cabecalho(c, cor) }
+                        }
+                        item(key = it2.id) { LinhaItem(it2, porId, true, precoSugerido(precos, it2), { c -> if (c) comprando = it2 else desmarcar(l, it2) }) { editando = it2 } }
                     }
-                    item(key = it2.id) { LinhaItem(it2, porId, true, precoSugerido(precos, it2), { c -> if (c) comprando = it2 else desmarcar(l, it2) }) { editando = it2 } }
+                    if (filtro == 0 && pendentes.isEmpty() && itens.isNotEmpty()) item(key = "tudo") {
+                        Text("Tudo no carrinho! Toque em \"Encerrar compra\" quando terminar.", color = Cores.Suave,
+                            modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp))
+                    }
                 }
-                if (comprados.isNotEmpty()) item(key = "carrinho") { Cabecalho("No carrinho (${comprados.size})") }
-                items(comprados, key = { it.id }) { it2 -> LinhaItem(it2, porId, true, 0.0, { c -> if (c) comprando = it2 else desmarcar(l, it2) }) { editando = it2 } }
+                if (filtro != 0 && comprados.isNotEmpty()) {
+                    item(key = "carrinho") { Cabecalho("No carrinho (${comprados.size})", Cores.Suave) }
+                    items(comprados, key = { it.id }) { it2 -> LinhaItem(it2, porId, true, 0.0, { c -> if (c) comprando = it2 else desmarcar(l, it2) }) { editando = it2 } }
+                }
             } else {
-                if (comprados.isNotEmpty()) item(key = "comprado") { Cabecalho("Comprado • ${moeda(totalComprado)}") }
+                if (comprados.isNotEmpty()) item(key = "comprado") { Cabecalho("Comprado · ${moeda(totalComprado)}", cor) }
                 items(comprados, key = { it.id }) { it2 -> LinhaItem(it2, porId, false, 0.0) }
-                if (pendentes.isNotEmpty()) item(key = "naocomprado") { Cabecalho("Não comprado (${pendentes.size})") }
+                if (pendentes.isNotEmpty()) item(key = "naocomprado") { Cabecalho("Não comprado (${pendentes.size})", Cores.Laranja) }
                 items(pendentes, key = { it.id }) { it2 -> LinhaItem(it2, porId, false, 0.0) }
             }
         }
@@ -531,11 +580,25 @@ fun TelaLista(id: String, porId: Map<String, Produto>, produtos: List<Produto>, 
 }
 
 @Composable
-private fun Cabecalho(txt: String) {
-    Text(txt, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-            .padding(horizontal = 16.dp, vertical = 8.dp))
+private fun Cabecalho(txt: String, cor: Color) {
+    Text(txt.uppercase(), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, color = cor, letterSpacing = 0.8.sp,
+        modifier = Modifier.padding(top = 10.dp, start = 4.dp))
+}
+
+@Composable
+private fun Pilula(txt: String, marcada: Boolean, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(99.dp), color = if (marcada) Cores.Texto else Color.White) {
+        Text(txt, color = if (marcada) Color.White else Cores.Texto, fontSize = 13.sp,
+            fontWeight = if (marcada) FontWeight.Bold else FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+    }
+}
+
+@Composable
+private fun BotaoClaro(icone: androidx.compose.ui.graphics.vector.ImageVector, descricao: String, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = .16f), modifier = Modifier.size(42.dp)) {
+        Box(contentAlignment = Alignment.Center) { Icon(icone, descricao, tint = Color.White) }
+    }
 }
 
 private fun porUn(un: String) = when (un) { "un" -> "cada"; "fardo" -> "o fardo"; "pct" -> "o pacote"; else -> "o $un" }
@@ -562,38 +625,46 @@ fun textoDaLista(l: Lista, pendentes: List<Item>, comprados: List<Item>): String
 private fun LinhaItem(it2: Item, porId: Map<String, Produto>, aberta: Boolean, sugestao: Double,
                       marcar: (Boolean) -> Unit = {}, editar: () -> Unit = {}) {
     val p = porId[it2.produtoId]
-    Row(Modifier.fillMaxWidth().clickable(enabled = aberta, onClick = editar)
-        .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (aberta) Checkbox(checked = it2.comprado, onCheckedChange = marcar)
-        else Spacer(Modifier.width(12.dp))
-        IconeProduto(it2.nome, it2.icone, it2.categoria, p?.iconePng, 40.dp, Modifier.padding(end = 10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(it2.nome, fontSize = 17.sp,
-                textDecoration = if (aberta && it2.comprado) TextDecoration.LineThrough else null,
-                color = if (aberta && it2.comprado) Color.Gray else Color.Unspecified)
-            val extra = listOfNotNull(qtdUn(it2.quantidade, it2.unidade),
-                it2.compradoPor.ifBlank { null }?.takeIf { it2.comprado }?.let { "por $it" },
-                if (it2.avulso) "fora do catálogo" else null).joinToString(" • ")
-            Text(extra, fontSize = 12.sp, color = Color.Gray)
-            if (it2.obs.isNotBlank()) Text("📝 " + it2.obs, fontSize = 13.sp, color = Color(0xFF5D4037),
-                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            if (it2.valorUnit > 0 || !aberta) {
-                Text(moeda(it2.subtotal), fontWeight = FontWeight.SemiBold)
+    val cor = MaterialTheme.colorScheme.primary
+    val noCarrinho = aberta && it2.comprado
+    Surface(onClick = editar, enabled = aberta, shape = RoundedCornerShape(16.dp),
+        color = if (noCarrinho) Cores.Carrinho else Color.White, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconeProduto(it2.nome, it2.icone, it2.categoria, p?.iconePng, 42.dp,
+                Modifier.padding(end = 12.dp).then(if (noCarrinho) Modifier.alpha(.55f) else Modifier))
+            Column(Modifier.weight(1f)) {
+                Text(it2.nome, fontSize = 16.sp, fontWeight = if (noCarrinho) FontWeight.SemiBold else FontWeight.Bold,
+                    textDecoration = if (noCarrinho) TextDecoration.LineThrough else null,
+                    color = if (noCarrinho) Cores.Suave else Cores.Texto)
+                val estimado = if (aberta && !it2.comprado && it2.valorUnit <= 0 && sugestao > 0) "~ ${moeda(it2.quantidade * sugestao)}" else null
+                val extra = listOfNotNull(qtdUn(it2.quantidade, it2.unidade), estimado,
+                    it2.compradoPor.ifBlank { null }?.takeIf { it2.comprado },
+                    if (it2.avulso) "fora do catálogo" else null).joinToString(" · ")
+                Text(extra, fontSize = 12.sp, color = Cores.Suave)
+                if (it2.obs.isNotBlank()) Text("📝 " + it2.obs, fontSize = 12.sp, color = Color(0xFF7A4E2D),
+                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+            }
+            if (it2.valorUnit > 0 || !aberta) Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
+                Text(moeda(it2.subtotal), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Cores.Texto)
                 if (it2.quantidade != 1.0 && it2.valorUnit > 0)
-                    Text("${moeda(it2.valorUnit)} ${porUn(it2.unidade)}", fontSize = 11.sp, color = Color.Gray)
-            } else if (aberta && !it2.comprado && sugestao > 0) {
-                // ainda não comprado: mostra quanto deve dar, pelo último preço pago
-                Text("~ ${moeda(it2.quantidade * sugestao)}", color = Color.Gray)
-                Text("último: ${moeda(sugestao)} ${porUn(it2.unidade)}", fontSize = 11.sp, color = Color.Gray)
+                    Text("${moeda(it2.valorUnit)} ${porUn(it2.unidade)}", fontSize = 11.sp, color = Cores.Suave)
+            }
+            if (aberta) {
+                Spacer(Modifier.width(10.dp))
+                Surface(onClick = { marcar(!it2.comprado) }, shape = RoundedCornerShape(14.dp),
+                    color = if (it2.comprado) cor else Color.White,
+                    border = if (it2.comprado) null else androidx.compose.foundation.BorderStroke(2.dp, Cores.Borda),
+                    modifier = Modifier.size(46.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (it2.comprado) Icon(Icons.Default.Check, "Desmarcar ${it2.nome}", tint = Color.White)
+                        else Icon(Icons.Default.Check, "Marcar ${it2.nome} como comprado", tint = Color.Transparent)
+                    }
+                }
             }
         }
     }
-    HorizontalDivider()
 }
 
-/** Nova lista: nome e com quem compartilhar (quem tem ⭐ "sempre" já vem marcado). */
 @Composable
 fun DialogoNovaLista(contatos: List<Contato>, fechar: () -> Unit, criar: (String, List<Contato>) -> Unit) {
     var nome by remember { mutableStateOf("Mercado ${hojeTxt()}") }
