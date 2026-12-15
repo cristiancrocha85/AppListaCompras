@@ -8,6 +8,11 @@ import android.content.Intent
 import android.net.Uri
 import android.view.WindowManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -98,78 +103,91 @@ private var avisoFechadoAgora = ""
 @Composable
 fun TelaListas(listas: List<Lista>, contatos: List<Contato>, aviso: Aviso?, novidades: Novidades?,
                snack: SnackbarHostState, ir: (Tela) -> Unit) {
-    val ctxN = LocalContext.current
-    var vistoAte by remember { mutableStateOf(Avisos.catalogoVisto(ctxN)) }
-    val novosNomes = novidades?.depoisDe(vistoAte).orEmpty()
     val ctx = LocalContext.current
+    var vistoAte by remember { mutableStateOf(Avisos.catalogoVisto(ctx)) }
+    val novosNomes = novidades?.depoisDe(vistoAte).orEmpty()
     var novaLista by remember { mutableStateOf(false) }
     var colarLink by remember { mutableStateOf(false) }
     var indicar by remember { mutableStateOf(false) }
     // O X só esconde o aviso até o app ser aberto de novo (não fica guardado). Mensagem nova aparece na hora.
     var avisoFechado by remember { mutableStateOf(avisoFechadoAgora) }
-    var menu by remember { mutableStateOf(false) }
     val abertas = listas.filter { it.aberta }.sortedByDescending { it.criadaEm }
     val parciais = listas.filter { it.parcial }.sortedByDescending { it.encerradaEm ?: it.criadaEm }
     val concluidas = listas.filter { !it.aberta && !it.parcial }.sortedByDescending { it.encerradaEm ?: it.criadaEm }
+    val destaque = abertas.firstOrNull()
+    val outras = abertas.drop(1) + parciais + concluidas
+    val cor = MaterialTheme.colorScheme.primary
+    val hora = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    val saudacao = when (hora) { in 5..11 -> "Bom dia,"; in 12..17 -> "Boa tarde,"; else -> "Boa noite," }
 
     Scaffold(
-        topBar = {
-            Barra("Minhas listas") {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Mais") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Entrar numa lista com um link") }, onClick = { menu = false; colarLink = true })
-                    DropdownMenuItem(text = { Text("Indicar o app (QR Code)") }, onClick = { menu = false; indicar = true })
-                    DropdownMenuItem(text = { Text("Configurações") }, onClick = { menu = false; ir(Tela.Configuracoes) })
-                }
-            }
-        },
+        containerColor = Cores.Fundo,
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { novaLista = true },
-                icon = { Icon(Icons.Default.Add, null) }, text = { Text("Nova lista") })
+            ExtendedFloatingActionButton(onClick = { novaLista = true }, containerColor = cor, contentColor = Color.White,
+                shape = RoundedCornerShape(18.dp),
+                icon = { Icon(Icons.Default.Add, null) }, text = { Text("Nova lista", fontWeight = FontWeight.Bold) })
         },
         snackbarHost = { SnackbarHost(snack) }
     ) { pad ->
-        if (listas.isEmpty()) {
-            Column(Modifier.padding(pad).fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Nenhuma lista ainda.", fontSize = 18.sp)
-                Text("Crie uma em \"Nova lista\". Se alguém mandou um link, toque nele ou use o menu ⋮.",
-                    color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
-            }
-        }
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 90.dp)) {
-            if (aviso != null && aviso.ativo && aviso.texto.isNotBlank() && avisoFechado != aviso.texto) item(key = "aviso") {
-                Card(Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1))) {
-                    Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("📢  " + aviso.texto, Modifier.weight(1f), fontSize = 15.sp)
-                        IconButton(onClick = {
-                            avisoFechado = aviso.texto
-                            avisoFechadoAgora = aviso.texto
-                        }) { Icon(Icons.Default.Close, "Fechar aviso", tint = Color.Gray) }
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+            item(key = "topo") {
+                Box {
+                    Box(Modifier.fillMaxWidth().height(if (destaque != null) 150.dp else 120.dp)
+                        .background(cor, RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)))
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 18.dp, bottom = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(saudacao, color = Color.White.copy(alpha = .85f), fontSize = 13.sp)
+                                Text(Nuvem.nome(ctx).ifBlank { "Olá!" } + if (Config.EH_TESTE) "  · TESTE" else "",
+                                    color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            BotaoTopo(Icones.Qr, "Indicar o app (QR Code)") { indicar = true }
+                            Spacer(Modifier.width(8.dp))
+                            BotaoTopo(Icons.Default.Settings, "Configurações") { ir(Tela.Configuracoes) }
+                        }
+                        if (destaque != null) CartaoDestaque(destaque) { ir(Tela.Lista(destaque.id)) }
+                        else Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            elevation = CardDefaults.cardElevation(6.dp)) {
+                            Column(Modifier.padding(18.dp)) {
+                                Text("Nenhuma compra em andamento", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Cores.Texto)
+                                Text("Crie uma lista em \"Nova lista\". Se alguém mandou um link, toque nele ou em \"Entrar por link\".",
+                                    fontSize = 13.sp, color = Cores.Suave, modifier = Modifier.padding(top = 4.dp))
+                            }
+                        }
                     }
+                }
+            }
+            item(key = "atalhos") {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Atalho(Icons.Default.Add, "Nova lista", Cores.VerdeClaro, cor, Modifier.weight(1f)) { novaLista = true }
+                    Atalho(Icones.Link, "Entrar por link", Cores.LaranjaClaro, Cores.Laranja, Modifier.weight(1f)) { colarLink = true }
+                    Atalho(Icones.Pessoas, "Pessoas", Cores.AzulClaro, Cores.Azul, Modifier.weight(1f)) { ir(Tela.Configuracoes) }
+                }
+            }
+            if (aviso != null && aviso.ativo && aviso.texto.isNotBlank() && avisoFechado != aviso.texto) item(key = "aviso") {
+                Faixa("📢", aviso.texto, Cores.Aviso, Cores.AvisoTexto) {
+                    avisoFechado = aviso.texto
+                    avisoFechadoAgora = aviso.texto
                 }
             }
             if (novosNomes.isNotEmpty()) item(key = "novidades") {
-                Card(Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9))) {
-                    Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("🆕  " + (if (novosNomes.size == 1) "Produto novo no catálogo: " else "${novosNomes.size} produtos novos no catálogo: ") +
-                            resumoNomes(novosNomes, 4), Modifier.weight(1f), fontSize = 15.sp)
-                        IconButton(onClick = {
-                            val ate = novidades?.em ?: System.currentTimeMillis()
-                            vistoAte = ate
-                            Avisos.marcarCatalogoVisto(ctxN, ate)
-                        }) { Icon(Icons.Default.Close, "Fechar", tint = Color.Gray) }
-                    }
+                Faixa("🆕", (if (novosNomes.size == 1) "Produto novo: " else "${novosNomes.size} produtos novos: ") +
+                    resumoNomes(novosNomes, 3), Cores.VerdeClaro, Color(0xFF1F4D2E)) {
+                    val ate = novidades?.em ?: System.currentTimeMillis()
+                    vistoAte = ate
+                    Avisos.marcarCatalogoVisto(ctx, ate)
                 }
             }
-            if (abertas.isNotEmpty()) item { Secao("Abertas") }
-            items(abertas, key = { it.id }) { l -> CartaoLista(l) { ir(Tela.Lista(l.id)) } }
-            if (parciais.isNotEmpty()) item { Secao("Parciais (faltou comprar algo)") }
-            items(parciais, key = { it.id }) { l -> CartaoLista(l) { ir(Tela.Lista(l.id)) } }
-            if (concluidas.isNotEmpty()) item { Secao("Concluídas") }
-            items(concluidas, key = { it.id }) { l -> CartaoLista(l) { ir(Tela.Lista(l.id)) } }
+            if (outras.isNotEmpty()) item(key = "titulo") {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.Bottom) {
+                    Text("Minhas listas", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Cores.Texto, modifier = Modifier.weight(1f))
+                    Text("${listas.size} ${if (listas.size == 1) "lista" else "listas"}", fontSize = 13.sp, color = Cores.Suave)
+                }
+            }
+            items(outras, key = { it.id }) { l -> CartaoLista(l) { ir(Tela.Lista(l.id)) } }
         }
     }
     if (novaLista) DialogoNovaLista(contatos.filter { !it.removido }, { novaLista = false }) { nome, pessoas ->
@@ -186,30 +204,109 @@ fun TelaListas(listas: List<Lista>, contatos: List<Contato>, aviso: Aviso?, novi
 }
 
 @Composable
-private fun Secao(titulo: String) {
-    Text(titulo, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp, start = 4.dp))
+private fun BotaoTopo(icone: androidx.compose.ui.graphics.vector.ImageVector, descricao: String, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(14.dp), color = Color.White.copy(alpha = .16f),
+        modifier = Modifier.size(44.dp)) {
+        Box(contentAlignment = Alignment.Center) { Icon(icone, descricao, tint = Color.White, modifier = Modifier.size(22.dp)) }
+    }
+}
+
+@Composable
+private fun Atalho(icone: androidx.compose.ui.graphics.vector.ImageVector, texto: String, fundo: Color, tinta: Color,
+                   modifier: Modifier, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(18.dp), color = Color.White, modifier = modifier) {
+        Column(Modifier.padding(vertical = 14.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(40.dp).background(fundo, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                Icon(icone, null, tint = tinta, modifier = Modifier.size(22.dp))
+            }
+            Text(texto, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Cores.Texto,
+                modifier = Modifier.padding(top = 6.dp), maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun Faixa(simbolo: String, texto: String, fundo: Color, tinta: Color, fechar: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)
+        .background(fundo, RoundedCornerShape(16.dp)).padding(start = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("$simbolo  $texto", Modifier.weight(1f).padding(vertical = 10.dp), fontSize = 14.sp, color = tinta)
+        IconButton(onClick = fechar) { Icon(Icons.Default.Close, "Fechar", tint = tinta) }
+    }
+}
+
+/** O cartão grande da compra em andamento: progresso, gasto, orçamento e o que falta. */
+@Composable
+private fun CartaoDestaque(l: Lista, abrir: () -> Unit) {
+    val itens by remember(l.id) { Nuvem.itens(l.id) }.collectAsState(initial = emptyList())
+    val comprados = itens.count { it.comprado }
+    val gasto = itens.filter { it.comprado }.sumOf { it.subtotal }
+    val faltando = itens.filter { !it.comprado }
+    val outros = l.membros.filter { it != Nuvem.uid }.map { l.nomeDe(it) }
+    val cor = MaterialTheme.colorScheme.primary
+    Card(onClick = abrir, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(6.dp)) {
+        Column(Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("COMPRANDO AGORA", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = cor,
+                    modifier = Modifier.background(cor.copy(alpha = .12f), RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
+                Spacer(Modifier.weight(1f))
+                if (outros.isNotEmpty()) Text("com " + juntarNomes(outros), fontSize = 12.sp, color = Cores.Suave, maxLines = 1)
+            }
+            Text(l.nome, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Cores.Texto, modifier = Modifier.padding(top = 10.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Text("$comprados de ${itens.size} itens", fontSize = 13.sp, color = Cores.Suave, modifier = Modifier.weight(1f))
+                Text(moeda(gasto) + if (l.orcamento > 0) " de ${moeda(l.orcamento)}" else "", fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold, color = if (l.orcamento > 0 && gasto > l.orcamento) VERMELHO else Cores.Texto)
+            }
+            LinearProgressIndicator(progress = { if (itens.isEmpty()) 0f else comprados.toFloat() / itens.size },
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(10.dp), color = cor, trackColor = Cores.Trilho,
+                strokeCap = androidx.compose.ui.graphics.StrokeCap.Round, gapSize = 0.dp, drawStopIndicator = {})
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                faltando.take(4).forEach { i ->
+                    Box(Modifier.padding(end = 6.dp).size(34.dp).background(Cores.Fundo, RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center) { IconeProduto(i.nome, i.icone, i.categoria, null, 26.dp) }
+                }
+                if (faltando.isNotEmpty()) Text(if (faltando.size > 4) "+ ${faltando.size - 4} faltando" else "faltando",
+                    fontSize = 13.sp, color = Cores.Suave)
+                else Text(if (itens.isEmpty()) "Lista vazia" else "Tudo no carrinho!", fontSize = 13.sp, color = Cores.Suave)
+                Spacer(Modifier.weight(1f))
+                Text("Continuar →", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = cor)
+            }
+        }
+    }
+}
+
+private fun juntarNomes(n: List<String>) = when (n.size) {
+    1 -> n[0]
+    2 -> "${n[0]} e ${n[1]}"
+    else -> "${n[0]}, ${n[1]} e mais ${n.size - 2}"
 }
 
 @Composable
 private fun CartaoLista(l: Lista, abrir: () -> Unit) {
     val pessoas = l.membros.size
-    val compartilhada = if (pessoas > 1) " • $pessoas pessoas" else ""
-    val info = when {
-        l.aberta -> "Aberta desde ${dataTxt(l.criadaEm)}$compartilhada"
-        l.parcial -> (if (l.faltaram > 0) "Faltaram ${l.faltaram} ${if (l.faltaram == 1) "item" else "itens"} • " else "") +
-            "${dataTxt(l.encerradaEm)}$compartilhada"
-        else -> "Comprada em ${dataTxt(l.encerradaEm)}$compartilhada"
+    val compartilhada = if (pessoas > 1) " · $pessoas pessoas" else ""
+    val cor = MaterialTheme.colorScheme.primary
+    val (info, corInfo) = when {
+        l.aberta -> "Aberta desde ${dataTxt(l.criadaEm)}$compartilhada" to Cores.Suave
+        l.parcial -> ("Parcial" + (if (l.faltaram > 0) " · faltaram ${l.faltaram} ${if (l.faltaram == 1) "item" else "itens"}" else "")) to Cores.Laranja
+        else -> "Concluída em ${dataTxt(l.encerradaEm)}$compartilhada" to Cores.Suave
     }
-    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = abrir),
-        colors = CardDefaults.cardColors(containerColor =
-            when { l.aberta -> MaterialTheme.colorScheme.primaryContainer; l.parcial -> Color(0xFFFFF3E0); else -> Color(0xFFF1F1F1) })) {
+    Surface(onClick = abrir, shape = RoundedCornerShape(18.dp), color = Color.White,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
+            .then(if (!l.aberta && !l.parcial) Modifier.alpha(.78f) else Modifier)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(l.nome, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(info, fontSize = 13.sp, color = Color.DarkGray)
+            val (fundo, tinta) = when { l.aberta -> Cores.VerdeClaro to cor; l.parcial -> Cores.LaranjaClaro to Cores.Laranja; else -> Cores.Trilho to Cores.Suave }
+            Box(Modifier.size(46.dp).background(fundo, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Icon(if (l.aberta) Icons.Default.ShoppingCart else Icons.Default.Check, null, tint = tinta)
             }
-            if (!l.aberta) Icon(Icons.Default.Check, null, tint = if (l.parcial) Color(0xFFB26A00) else Color(0xFF2E7D32))
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(l.nome, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Cores.Texto, maxLines = 1)
+                Text(info, fontSize = 12.sp, color = corInfo, fontWeight = if (l.parcial) FontWeight.SemiBold else FontWeight.Normal)
+            }
+            if (l.parcial) Text("Continuar", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Cores.Laranja,
+                modifier = Modifier.background(Cores.LaranjaClaro, RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
         }
     }
 }
